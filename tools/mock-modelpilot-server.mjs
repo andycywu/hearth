@@ -35,6 +35,14 @@
  *                       too high a quality threshold) actually gets
  *   quota               429, the Free plan's 1000-requests-a-month wall
  *   slow                never answers, so the client's timeout is exercised
+ *
+ * **Speech: a contract asked for, not one that exists yet.** `POST /v1/audio/transcriptions` and
+ * `POST /v1/audio/speech` are what Hearth asked ModelPilot to build on 2026-11-04 (OpenAI schema; a 0..1
+ * `confidence` in `verbose_json`; WAV out). ModelPilot does not serve them yet. When it does, make these
+ * two answers match what it really returns — the paragraph above is what happens when a mock is not.
+ *   --transcript <text>   what every transcription returns (default "turn it down")
+ *   --confidence <0..1>   the confidence it reports in verbose_json; "none" leaves it out
+ *   --speech fail         every synthesis answers 503, so the espeak-ng fallback is exercised
  */
 import { createServer } from "node:http";
 
@@ -46,6 +54,20 @@ const opt = (name, fallback) => {
 
 const port = Number(opt("--port", 8090));
 const answer = String(opt("--answer", "set_input:hdmi3"));
+const transcript = String(opt("--transcript", "turn it down"));
+const confidence = opt("--confidence", "0.92");
+const speech = String(opt("--speech", "ok"));
+
+/** A quarter-second 440 Hz tone, 16 kHz mono 16-bit: enough of a WAV for a player to play and a test to recognise. */
+function toneWav() {
+  const n = 4000, data = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / 16000) * 8000), i * 2);
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0); h.writeUInt32LE(36 + data.length, 4); h.write("WAVEfmt ", 8); h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16000, 24); h.writeUInt32LE(32000, 28);
+  h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
 let requestCounter = 0;
 
 /** Enough of a catalogue for a bring-up screen to have something to render. */
@@ -139,6 +161,27 @@ const server = createServer((req, res) => {
 
     if (req.url?.startsWith("/v1/models")) {
       return send(200, { object: "list", data: MODELS.map((id) => ({ id, object: "model" })) });
+    }
+
+    if (req.url?.startsWith("/v1/audio/transcriptions")) {
+      // The form is not parsed: only whether verbose_json was asked for matters to the answer.
+      const verbose = body.includes("verbose_json");
+      console.error(`[mock-modelpilot]   transcription, ${body.length} bytes, verbose=${verbose}`);
+      return send(200, verbose
+        ? { text: transcript, language: /[一-鿿]/.test(transcript) ? "zh" : "en", duration: 2,
+            ...(confidence === "none" ? {} : { confidence: Number(confidence) }), model: "mock-whisper" }
+        : { text: transcript });
+    }
+
+    if (req.url?.startsWith("/v1/audio/speech")) {
+      let parsed = {};
+      try { parsed = JSON.parse(body || "{}"); } catch { /* reported below */ }
+      if (typeof parsed.input !== "string" || !parsed.input) return fail(400, "input is required", "invalid_request_error");
+      console.error(`[mock-modelpilot]   speech, ${parsed.input.length} chars, format=${parsed.response_format}`);
+      if (speech === "fail") return fail(503, "speech provider unavailable", "provider_error");
+      const wav = toneWav();
+      res.writeHead(200, { "content-type": "audio/wav", "content-length": wav.length, "x-modelpilot-selected-model": "mock-tts" });
+      return res.end(wav);
     }
 
     if (req.url?.startsWith("/v1/feedback")) {

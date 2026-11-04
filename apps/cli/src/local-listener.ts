@@ -20,7 +20,7 @@ import {
 } from "@hearthkit/edge-voice";
 import {
   createArecordInput, createEdgeListener, createKwsDetector, createOpenAiTranscriber, createTranscriberEngine, createWavFileInput,
-  gateInput, type SpeechListener, type StatusRing,
+  gateInput, type OpenAiTranscriberOptions, type SpeechListener, type StatusRing,
 } from "@hearthkit/adapter-linux";
 import { defaultEngine } from "./stt.js";
 import type { KwsSettings } from "./kws-config.js";
@@ -38,7 +38,8 @@ export interface LocalListener {
   arm(): void;
 }
 
-export type Recogniser = "local" | { baseUrl: string; model?: string | undefined; apiKey?: string | undefined };
+/** `local`, or an OpenAI-schema service: everything `createOpenAiTranscriber` takes (confidence, language, prompt included). */
+export type Recogniser = "local" | OpenAiTranscriberOptions;
 
 export async function createLocalListener(
   env: Record<string, string | undefined>,
@@ -49,6 +50,8 @@ export async function createLocalListener(
     recogniser?: Recogniser | undefined;
     /** Run this keyword spotter before recognition. Absent: no detector; the pipeline recognises everything the voice detector keeps. */
     kws?: KwsSettings | undefined;
+    /** Called when the detector hears the wake word, before the rest is recognised. */
+    onWake?: (() => void) | undefined;
   },
 ): Promise<LocalListener> {
   const { config, warnings } = resolveEdgeVoiceConfig(env);
@@ -61,11 +64,7 @@ export async function createLocalListener(
   const engine: SpeechToTextEngine = recogniser === "local"
     ? await defaultEngine(config)
     : createTranscriberEngine({
-        transcribe: createOpenAiTranscriber({
-          baseUrl: recogniser.baseUrl,
-          ...(recogniser.model ? { model: recogniser.model } : {}),
-          ...(recogniser.apiKey ? { apiKey: recogniser.apiKey } : {}),
-        }),
+        transcribe: createOpenAiTranscriber(recogniser),
         format,
         backend: /^https:\/\/api\.openai\.com\b/.test(recogniser.baseUrl) ? "openai" : "http",
         model: recogniser.model ?? "whisper-1",
@@ -100,6 +99,7 @@ export async function createLocalListener(
     rssMb: () => Math.round(process.memoryUsage.rss() / 1048576),
     log: (e: LogEvent) => {
       // The ring first, and whatever the terminal shows: a light is the only status a person across the room has.
+      if (e.event === "wake") opts.onWake?.();
       const state = ringForPipelineEvent(e);
       if (state) void opts.ring?.show(state).catch(() => { /* a ring that cannot be written must not stop listening */ });
       if (opts.quiet) return;

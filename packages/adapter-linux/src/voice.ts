@@ -104,7 +104,21 @@ export interface LinuxVoiceOptions {
   silenceThreshold?: number;
   /** Told when a window was dropped as silence, so a trace can show it. */
   onDropped?: (reason: string) => void;
+  /**
+   * Speak through this instead of espeak-ng: text in, WAV out (`createOpenAiSpeechSynthesizer`), played with `pw-play`
+   * (or `aplay` where there is no PipeWire).
+   * Any failure — the service, the network, the player — falls back to espeak-ng for that sentence, and `onSpeechFallback`
+   * is told why: a reply that is not heard is worse than one in a robot's voice.
+   */
+  synthesize?: SpeechSynthesizer;
+  onSpeechFallback?: (reason: string) => void;
+  /** Where synthesized audio is written before it is played. Injected in tests, with `writeSpeech`. */
+  speechPath?: string;
+  writeSpeech?: (path: string, audio: Uint8Array) => Promise<void>;
 }
+
+/** Text in, a WAV file's bytes out. */
+export type SpeechSynthesizer = (text: string) => Promise<Uint8Array>;
 
 /**
  * What this box can actually do, asked rather than assumed.
@@ -247,6 +261,25 @@ export function createLinuxVoicePipeline(opts: LinuxVoiceOptions = {}): VoicePip
     speak: async (text) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      if (opts.synthesize) {
+        try {
+          const audio = await opts.synthesize(trimmed);
+          const path = opts.speechPath ?? `/tmp/hearth-speech-${process.pid}.wav`;
+          await (opts.writeSpeech ?? writeSpeechFile)(path, audio);
+          // PipeWire's own player first: on the Pi 3B `aplay` to ALSA's default device is "No such device" — the
+          // sink is PipeWire's, which espeak-ng reaches and plain ALSA does not (found 2026-11-04). aplay is kept
+          // for a box without PipeWire.
+          const problems: string[] = [];
+          for (const [cmd, args] of [["pw-play", [path]], ["aplay", ["-q", path]]] as const) {
+            const played = await run(cmd, [...args]);
+            if (played.code === 0) return;
+            problems.push(`${cmd}: ${played.stderr.trim().split("\n").pop() || `exit ${played.code}`}`);
+          }
+          throw new Error(`could not play it (${problems.join("; ")})`);
+        } catch (err) {
+          opts.onSpeechFallback?.(err instanceof Error ? err.message : String(err));
+        }
+      }
       const args = espeakArgs({ voice: opts.voiceName, speed: opts.speed, pitch: opts.pitch }, trimmed);
       const said = await run("espeak-ng", args);
       if (said.code !== 0) {
@@ -306,6 +339,17 @@ export interface OpenAiTranscriberOptions {
   baseUrl: string;
   model?: string;
   apiKey?: string;
+  /** `zh`, `en`; absent lets the service detect it. */
+  language?: string;
+  /** Words to bias recognition towards: the wake word, "HDMI", app names. */
+  prompt?: string;
+  /**
+   * Ask for `verbose_json` and read `confidence` (0..1) from it. For a service that reports one — ModelPilot's does by
+   * contract; OpenAI's own endpoint does not, and a confidence it did not give is never made up here.
+   */
+  verbose?: boolean;
+  /** Each transcript with what came with it, for a host that decides how far to trust the words. */
+  onResult?: (result: TranscriptResult) => void;
   /** Injected in tests. */
   fetchImpl?: typeof fetch;
 }
@@ -326,6 +370,9 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     const form = new FormData();
     form.append("file", new Blob([audio as BlobPart], { type: "audio/wav" }), "capture.wav");
     form.append("model", opts.model ?? "whisper-1");
+    if (opts.language) form.append("language", opts.language);
+    if (opts.prompt) form.append("prompt", opts.prompt);
+    if (opts.verbose) form.append("response_format", "verbose_json");
     const res = await doFetch(`${base}/audio/transcriptions`, {
       method: "POST",
       headers: opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {},
@@ -334,12 +381,69 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     if (!res.ok) {
       throw new Error(`transcription failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
     }
-    const body = await res.json() as { text?: unknown };
+    const body = await res.json() as { text?: unknown; confidence?: unknown; language?: unknown; model?: unknown };
     // A 200 that is not a transcript is not a transcript. Answering "" would put
     // silence and a broken endpoint on the same footing.
     if (typeof body.text !== "string") {
       throw new Error("transcription endpoint returned no text field");
     }
+    const c = body.confidence;
+    opts.onResult?.({
+      text: body.text,
+      // Only a number in range is a confidence; null, a string or 1.7 is "not reported".
+      ...(typeof c === "number" && c >= 0 && c <= 1 ? { confidence: c } : {}),
+      ...(typeof body.language === "string" ? { language: body.language } : {}),
+      ...(typeof body.model === "string" ? { model: body.model } : {}),
+    });
     return body.text;
   };
+}
+
+export interface TranscriptResult {
+  text: string;
+  /** 0..1, when the service reported one. */
+  confidence?: number;
+  language?: string;
+  model?: string;
+}
+
+export interface OpenAiSpeechOptions {
+  /** `http://host:port/v1`, as for the transcriber. */
+  baseUrl: string;
+  apiKey?: string;
+  model?: string;
+  voice?: string;
+  /** Give up on a service that has not answered by then, and let espeak-ng say it. Default 8000 ms. */
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Synthesis over the OpenAI audio schema (`POST /audio/speech`), asking for WAV so `aplay` can play it with nothing to
+ * decode. Whatever comes back is checked to be a WAV before it is trusted: a 200 with a JSON error or an MP3 in it would
+ * otherwise be played as noise, or not at all, and look like success.
+ */
+export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): SpeechSynthesizer {
+  const doFetch = opts.fetchImpl ?? fetch;
+  const base = opts.baseUrl.replace(/\/$/, "");
+  return async (text) => {
+    const res = await doFetch(`${base}/audio/speech`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) },
+      body: JSON.stringify({ model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav" }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
+    });
+    if (!res.ok) throw new Error(`speech failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    const audio = new Uint8Array(await res.arrayBuffer());
+    const tag = (at: number) => String.fromCharCode(...audio.subarray(at, at + 4));
+    if (audio.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") {
+      throw new Error(`speech endpoint returned ${audio.length} bytes of ${res.headers.get("content-type") ?? "unknown type"}, not a WAV`);
+    }
+    return audio;
+  };
+}
+
+async function writeSpeechFile(path: string, audio: Uint8Array): Promise<void> {
+  const { writeFile } = await import("node:fs/promises");
+  await writeFile(path, audio);
 }

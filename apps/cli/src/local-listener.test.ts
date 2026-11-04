@@ -64,7 +64,7 @@ async function recogniserServer(reply = "turn it down"): Promise<{ baseUrl: stri
   return { baseUrl: `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`, uploads };
 }
 
-async function build(o: { fire: number | undefined; tone?: number; level?: number; reply?: string }) {
+async function build(o: { fire: number | undefined; tone?: number; level?: number; reply?: string; onWake?: () => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hearth-kws-e2e-"));
   const rec = await recogniserServer(o.reply);
   const errs: string[] = [];
@@ -75,6 +75,7 @@ async function build(o: { fire: number | undefined; tone?: number; level?: numbe
       quiet: false,
       recogniser: { baseUrl: rec.baseUrl, apiKey: "test-key" },
       kws: { python: process.execPath, script: fakeHelper(dir, o.fire), modelDir: dir, keywords: ["hearth"], preRollMs: 800 },
+      ...(o.onWake ? { onWake: o.onWake } : {}),
     },
   );
   return { listener: listener!, rec, errs };
@@ -88,6 +89,13 @@ describe("a wake-word detector in front of a hosted recogniser", () => {
     expect(text).toBe("turn it down");
     expect(rec.uploads).toHaveLength(1);
     expect(rec.uploads[0]!.bytes).toBeGreaterThan(30_000);       // a real recording, with its header, not a stub
+  });
+
+  it("says the moment the word is heard, before the rest is recognised, so a television can show it", async () => {
+    const order: string[] = [];
+    const { listener: l } = await build({ fire: 700, onWake: () => { order.push("awake"); } });
+    order.push(await l.listener.listen());
+    expect(order).toEqual(["awake", "turn it down"]);
   });
 
   it("sends NOTHING when the wake word is never heard — the room's sound does not leave the box", async () => {

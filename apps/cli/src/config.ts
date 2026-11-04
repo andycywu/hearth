@@ -49,6 +49,8 @@ export interface HearthConfig {
   ttsSpeed?: number;
   /** The status ring's brightness, percent of its built-in levels. */
   ledBrightness?: number;
+  /** `modelpilot` or a URL: who speaks the replies (`--tts`). */
+  tts?: string;
   ttsPitch?: number;
   /** When and by what this was written — for the person reading the file, not the code. */
   writtenBy?: string;
@@ -101,6 +103,7 @@ export function configAsEnv(config: HearthConfig): Record<string, string> {
   if (config.avatar) env.HEARTH_AVATAR = config.avatar;
   if (config.ttsVoice) env.HEARTH_TTS_VOICE = config.ttsVoice;
   if (config.ttsSpeed !== undefined) env.HEARTH_TTS_SPEED = String(config.ttsSpeed);
+  if (config.tts) env.HEARTH_TTS = config.tts;
   if (config.ledBrightness !== undefined) env.HEARTH_LED_BRIGHTNESS = String(config.ledBrightness);
   if (config.ttsPitch !== undefined) env.HEARTH_TTS_PITCH = String(config.ttsPitch);
   return env;

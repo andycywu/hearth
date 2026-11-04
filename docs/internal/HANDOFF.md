@@ -42,7 +42,10 @@ sentence — off by default).
 **Waiting on someone else:** ModelPilot streaming for `claude-sonnet` and `gemini-flash` (`422 streaming_provider_not_supported`;
 only openai models stream), and the hosted service's default reasoning effort (`medium`; `none` measured ~0.9 s faster).
 
-**Waiting on ModelPilot — speech endpoints (decided 2026-10-21).** A Pi 3B cannot run neural TTS (Piper RTF 1.7, Kokoro 14), and
+**Waiting on ModelPilot — speech endpoints (decided 2026-10-21; Hearth's side built 2026-11-04).** Hearth now speaks the contract it
+asked for — `--asr modelpilot` reading a 0..1 `confidence` from `verbose_json`, `--tts modelpilot` asking for WAV, espeak-ng on any
+failure — tested against `tools/mock-modelpilot-server.mjs`, which says it is a request until ModelPilot ships it. What follows was
+the plan before that; A Pi 3B cannot run neural TTS (Piper RTF 1.7, Kokoro 14), and
 espeak-ng is robotic by construction, so speech moves behind ModelPilot, which chooses the provider as it does for chat:
 `POST /v1/audio/speech` (first backend Cloudflare Workers AI MeloTTS; the owner listened to zh and en samples and found it much
 better than espeak; one voice per language) and `POST /v1/audio/transcriptions` (Cloudflare `whisper-large-v3-turbo` and OpenAI
@@ -73,7 +76,7 @@ Run before every commit. CI runs the same thing:
 pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm bundle:all && pnpm check:size
 ```
 
-Currently: **1301 tests**, 19 packages, clean lint.
+Currently: **1325 tests**, 19 packages, clean lint.
 
 ## Conventions that are load-bearing
 

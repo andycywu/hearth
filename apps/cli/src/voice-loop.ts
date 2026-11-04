@@ -44,14 +44,18 @@ export interface ListenOptions {
  */
 export function showOutcomes(agent: Agent, ring: StatusRing): void {
   agent.events.on("plan:step", ({ outcome }) => {
-    const state: RingState | undefined =
-      outcome.status === "verified" || outcome.status === "satisfied" ? "verified"
-      : outcome.status === "unverified" ? "unverified"
-      : outcome.status === "unsupported" ? "unsupported"
-      : outcome.status === "failed" ? "failed"
-      : undefined;
+    const state = outcomeShown(outcome.status);
     if (state) void ring.show(state);
   });
+}
+
+/** A step's outcome as the ring — and a television that shows Hearth — puts it. */
+export function outcomeShown(status: string): Extract<RingState, "verified" | "unverified" | "unsupported" | "failed"> | undefined {
+  return status === "verified" || status === "satisfied" ? "verified"
+    : status === "unverified" ? "unverified"
+    : status === "unsupported" ? "unsupported"
+    : status === "failed" ? "failed"
+    : undefined;
 }
 
 /**
@@ -85,7 +89,8 @@ export async function answer(agent: Agent, text: string): Promise<string> {
  */
 export function listenForever(
   voice: NonNullable<PlatformProvider["voice"]>,
-  handle: (command: string) => Promise<void>,
+  /** `from.spoken`: the words came from a microphone, so they may be misheard (spoken-guess.ts). */
+  handle: (command: string, from?: { spoken: true }) => Promise<void>,
   opts: ListenOptions = {},
 ): { stop(): Promise<void> } {
   const { ring, wakeWord, wakeAliases, trace } = opts;
@@ -114,7 +119,7 @@ export function listenForever(
       busy = Promise.resolve(voice.speak("Yes?")).catch(() => {}).then(() => opts.onBareWake?.());
       return;
     }
-    busy = handle(heard).catch(() => { /* handle reports its own failures */ });
+    busy = handle(heard, { spoken: true }).catch(() => { /* handle reports its own failures */ });
   });
 
   const loop = async (): Promise<void> => {

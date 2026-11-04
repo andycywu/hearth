@@ -164,8 +164,9 @@ export {
   type Rgb, type RingState, type StatusRing, type StatusRingOptions, type RingScheduler,
 } from "./leds.js";
 export {
-  createLinuxVoicePipeline, createOpenAiTranscriber, detectVoice, rmsOfWav,
+  createLinuxVoicePipeline, createOpenAiTranscriber, createOpenAiSpeechSynthesizer, detectVoice, rmsOfWav,
   type Transcriber, type CaptureFormat, type SpeechListener, type LinuxVoiceOptions, type OpenAiTranscriberOptions,
+  type OpenAiSpeechOptions, type SpeechSynthesizer, type TranscriptResult,
 } from "./voice.js";
 export {
   createLinuxCecTransport, parseTopology, parsePowerStatus, type LinuxCecOptions,

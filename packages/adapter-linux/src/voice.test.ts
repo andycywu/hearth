@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import { isTvUnsupported } from "@hearthkit/platform-api";
 import {
-  createLinuxVoicePipeline, createOpenAiTranscriber, detectVoice, type Transcriber,
+  createLinuxVoicePipeline, createOpenAiSpeechSynthesizer, createOpenAiTranscriber, detectVoice, type Transcriber,
+  type TranscriptResult,
   rmsOfWav,
 } from "./voice.js";
 import type { Runner } from "./run.js";
@@ -183,6 +184,100 @@ describe("the OpenAI-schema transcriber", () => {
     const transcribe = createOpenAiTranscriber({ baseUrl: "http://x/v1", fetchImpl });
     await expect(transcribe(new Uint8Array([0]), { encoding: "S16_LE", rate: 16_000, channels: 1 }))
       .rejects.toThrow(/404.*model not found/s);
+  });
+});
+
+describe("a transcript and how sure the service was", () => {
+  const fmt = { encoding: "S16_LE", rate: 16_000, channels: 1 } as const;
+  const reply = (body: unknown) => vi.fn(async (_url: string, _init: RequestInit) =>
+    new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch & { mock: { calls: [string, RequestInit][] } };
+
+  it("asks for verbose_json, the language and the words to lean on, and hands back the confidence", async () => {
+    const fetchImpl = reply({ text: "切到 HDMI 3", confidence: 0.91, language: "zh", model: "whisper-turbo" });
+    const seen: TranscriptResult[] = [];
+    const transcribe = createOpenAiTranscriber({
+      baseUrl: "http://mp/v1", fetchImpl, verbose: true, language: "zh", prompt: "小爐 HDMI", onResult: (r) => seen.push(r),
+    });
+    expect(await transcribe(new Uint8Array([0]), fmt)).toBe("切到 HDMI 3");
+    const form = fetchImpl.mock.calls[0]![1].body as FormData;
+    expect([form.get("response_format"), form.get("language"), form.get("prompt")]).toEqual(["verbose_json", "zh", "小爐 HDMI"]);
+    expect(seen).toEqual([{ text: "切到 HDMI 3", confidence: 0.91, language: "zh", model: "whisper-turbo" }]);
+  });
+
+  it("never makes up a confidence the service did not give", async () => {
+    for (const confidence of [null, "high", 1.7, -0.1, undefined]) {
+      const seen: TranscriptResult[] = [];
+      const transcribe = createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl: reply({ text: "x", confidence }), onResult: (r) => seen.push(r) });
+      await transcribe(new Uint8Array([0]), fmt);
+      expect(seen[0]).toEqual({ text: "x" });
+    }
+  });
+
+  it("asks for nothing extra unless told to: a plain OpenAI-schema server keeps getting what it always got", async () => {
+    const fetchImpl = reply({ text: "x" });
+    await createOpenAiTranscriber({ baseUrl: "http://x/v1", fetchImpl })(new Uint8Array([0]), fmt);
+    const form = fetchImpl.mock.calls[0]![1].body as FormData;
+    expect([...form.keys()].sort()).toEqual(["file", "model"]);
+  });
+});
+
+/** The first 44 bytes of a WAV and a little silence. */
+const wav = (): Uint8Array => {
+  const b = new Uint8Array(48);
+  b.set([..."RIFF"].map((c) => c.charCodeAt(0)), 0);
+  b.set([..."WAVE"].map((c) => c.charCodeAt(0)), 8);
+  return b;
+};
+
+describe("speech from a service, espeak-ng when it fails", () => {
+  it("posts the sentence, asks for WAV, and returns it", async () => {
+    const fetchImpl = vi.fn(async () => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } })) as unknown as typeof fetch;
+    const say = createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1/", apiKey: "k", fetchImpl });
+    expect((await say("已切到 HDMI 3")).length).toBe(48);
+    const [url, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(url).toBe("http://mp/v1/audio/speech");
+    expect(JSON.parse(String(init.body))).toMatchObject({ input: "已切到 HDMI 3", response_format: "wav", model: "auto" });
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer k");
+  });
+
+  it("refuses a 200 that is not a WAV, rather than playing noise and calling it speech", async () => {
+    const fetchImpl = vi.fn(async () => new Response("{\"ok\":true}", { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
+    await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl })("hi")).rejects.toThrow(/not a WAV/);
+  });
+
+  it("plays the service's audio through PipeWire and does not run espeak-ng", async () => {
+    const run = fakeRunner(ok);
+    const written: string[] = [];
+    const voice = createLinuxVoicePipeline({
+      run, readCapture, synthesize: async () => wav(), speechPath: "/tmp/t.wav",
+      writeSpeech: async (path) => { written.push(path); },
+    });
+    await voice.speak("音量已調到 15");
+    expect(written).toEqual(["/tmp/t.wav"]);
+    expect(run.calls).toEqual(["pw-play /tmp/t.wav"]);
+  });
+
+  it("says it with espeak-ng when the service fails, and says why", async () => {
+    const run = fakeRunner(ok);
+    const why: string[] = [];
+    const voice = createLinuxVoicePipeline({
+      run, readCapture, voiceName: "cmn", synthesize: async () => { throw new Error("speech failed: 503"); },
+      onSpeechFallback: (r) => why.push(r),
+    });
+    await voice.speak("音量已調到 15");
+    expect(why).toEqual(["speech failed: 503"]);
+    expect(run.calls).toContain("espeak-ng -v cmn -- 音量已調到 15");
+  });
+
+  it("falls back too when the player cannot play what came", async () => {
+    const run = fakeRunner({ ...ok, "pw-play": { code: 127, stderr: "not found" }, aplay: { code: 1, stderr: "Playback open error" } });
+    const why: string[] = [];
+    const voice = createLinuxVoicePipeline({
+      run, readCapture, synthesize: async () => wav(), writeSpeech: async () => {}, onSpeechFallback: (r) => why.push(r),
+    });
+    await voice.speak("hello");
+    expect(why[0]).toMatch(/pw-play: not found; aplay: Playback open error/);
+    expect(run.calls.some((c) => c.startsWith("espeak-ng"))).toBe(true);
   });
 });
 

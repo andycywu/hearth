@@ -29,7 +29,40 @@ export interface TvModule {
   init?(): Promise<void>;
   /** Each finished turn — what was asked and what was answered — for a module that shows Hearth on the television. */
   onTurn?(input: string, output: string): void | Promise<void>;
+  /**
+   * Where a turn has got to, as it happens, so the television can show it: the person is looking at the screen, not at the
+   * ring on the box. The ring has always said "heard you", "working", "done"; a module that draws on the picture can now say
+   * the same where it is seen. How it looks, and when it goes away, is the module's.
+   */
+  onVoice?(event: VoiceEvent): void | Promise<void>;
   close?(): void | Promise<void>;
+}
+
+/** One step of a turn, in the order they happen. A typed command starts at `heard`; a spoken one at `awake` if a detector heard the word. */
+export type VoiceEvent =
+  /** The wake word was heard; the rest of the sentence is being listened for. */
+  | { kind: "awake" }
+  /** What was recognised — the words that will be acted on, so a mishearing is visible before anything is done about it. */
+  | { kind: "heard"; text: string }
+  /** Planning or answering. */
+  | { kind: "working" }
+  /** One step's outcome, as the ring shows it. */
+  | { kind: "outcome"; status: "verified" | "unverified" | "failed" | "unsupported" }
+  /** The turn is over, its spoken reply included. */
+  | { kind: "idle" };
+
+/**
+ * A fire-and-forget teller for a module's `onVoice`, or undefined when it has none. The voice loop never waits on the
+ * television — a slow or broken screen must not delay the answer — but the events reach the module one at a time, in order,
+ * and one that throws does not stop the next.
+ */
+export function voiceTeller(tv: TvModule | undefined): ((event: VoiceEvent) => void) | undefined {
+  const onVoice = tv?.onVoice?.bind(tv);
+  if (!onVoice) return undefined;
+  let chain: Promise<void> = Promise.resolve();
+  return (event) => {
+    chain = chain.then(() => onVoice(event)).catch(() => { /* a screen that cannot draw is not a failed turn */ });
+  };
 }
 
 export type TvModuleFactory = (env: Record<string, string | undefined>) => TvModule | Promise<TvModule>;

@@ -3,7 +3,7 @@ import { Agent } from "@hearthkit/core";
 import { createWebAdapter } from "@hearthkit/adapter-web";
 import { createScriptedClient } from "@hearthkit/llm-connectors";
 import { TvUnsupportedError, type InputSource, type ScreenLayout } from "@hearthkit/platform-api";
-import { loadTvModule, withTv, type TvModule } from "./tv-module.js";
+import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 import { answer } from "./voice-loop.js";
 
 /**
@@ -114,5 +114,37 @@ describe("loadTvModule", () => {
     await loadTvModule("private/tv.mjs", {}, async (u) => { url = u; return { createTv: () => ({}) }; });
     expect(url.startsWith("file://")).toBe(true);
     expect(url.endsWith("/private/tv.mjs")).toBe(true);
+  });
+});
+
+describe("voiceTeller", () => {
+  it("is nothing for a module that does not show turns", () => {
+    expect(voiceTeller({})).toBeUndefined();
+    expect(voiceTeller(undefined)).toBeUndefined();
+  });
+
+  it("hands events over in order, one at a time, and does not let a broken screen stop the next", async () => {
+    const seen: string[] = [];
+    let inFlight = 0;
+    let done!: () => void;
+    const finished = new Promise<void>((r) => { done = r; });
+    const tell = voiceTeller({
+      onVoice: async (e: VoiceEvent) => {
+        inFlight++;
+        expect(inFlight).toBe(1);
+        await new Promise((r) => setTimeout(r, e.kind === "awake" ? 20 : 1));
+        inFlight--;
+        if (e.kind === "working") throw new Error("the page reloaded");
+        seen.push(e.kind === "heard" ? `heard ${e.text}` : e.kind);
+        if (e.kind === "idle") done();
+      },
+    })!;
+    tell({ kind: "awake" });
+    tell({ kind: "heard", text: "turn it down" });
+    tell({ kind: "working" });
+    tell({ kind: "outcome", status: "verified" });
+    tell({ kind: "idle" });
+    await finished;
+    expect(seen).toEqual(["awake", "heard turn it down", "outcome", "idle"]);
   });
 });

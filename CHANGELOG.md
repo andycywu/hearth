@@ -8,6 +8,32 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`--asr modelpilot` and `--tts modelpilot`: recognition and speech through ModelPilot, written against a contract it does not serve
+  yet.** The on-box recogniser is a fallback, not a product (see the replay entry below), and a Pi 3B cannot speak with a natural voice
+  in time to answer, so both move to the router, which picks the provider as it does for conversation and keeps the providers' keys —
+  the box holds a ModelPilot key and nothing else, and never sends the agent's own key there (`apps/cli/src/speech-service.ts`).
+  Recognition asks for `verbose_json` and reads a 0..1 `confidence`, which is what lets a spoken sentence change the room (next entry);
+  a confidence the service did not give, or one out of range, is never filled in. Speech asks for WAV, checks that a WAV is what came
+  back, plays it with `pw-play`, and on any failure says the sentence with espeak-ng instead and prints why. Learned on the Pi: `aplay`
+  to ALSA's default device is "No such device" there — the sink is PipeWire's — which the fallback caught the first time it ran. The two
+  endpoints are what Hearth asked ModelPilot to build on 2026-11-04; `tools/mock-modelpilot-server.mjs` speaks them and says at the top
+  that they are a request, not a description, until ModelPilot ships them and the mock is made to match. `--asr <url>` and a new
+  `--tts <url>` still take any OpenAI-schema server. `tts` in `config.json`, `$HEARTH_TTS`. 1325 tests.
+- **A spoken sentence nothing vouches for changes nothing.** The replay below caught the model setting the volume to 10 because the
+  recogniser heard "小音量". A sentence from the microphone may now change the room only when a local skill matched it — those patterns
+  are narrow enough to be evidence — or the recogniser reported a confidence of at least 0.8 (`apps/cli/src/spoken-guess.ts`, a policy
+  rule, so it holds for the chat loop and for ModelPilot's plans alike). Otherwise the step is refused with the words that were heard and
+  the answer asks for them again. Reading is never refused, and typed commands are not touched. Replayed against the television: the eight
+  misheard Chinese and English clips changed nothing (one had muted the set and one had set the volume to 10 before), the two clear
+  English ones still worked. `--trust-speech` turns it off. Until a recogniser reports a confidence, a clear sentence no skill knows
+  ("音量調到二十") is asked for again too; that is the price, and ModelPilot's recogniser is what lifts it.
+- **The television shows where a spoken turn has got to.** The ring on the box has always said heard / working / done, but the person is
+  looking at the screen. A `--tv-module` may now take `onVoice` — `awake` when the wake word is heard, `heard` with the words that will be
+  acted on (so a mishearing is visible before anything is done), `working`, each step's `outcome`, and `idle` — told in order, one at a
+  time, never waited on: a slow screen must not delay the answer. Shaped after how television voice assistants already do it: a strip
+  that comes up on the wake word and closes by itself. On one development set the module draws it over the live picture, in full screen and
+  beside the picture in panel. The demonstration ran on the set without an error; how it
+  looks has not been confirmed by anyone watching yet.
 - **The status ring is dimmer by default, and Hearth can be asked to change it.** The ring was reported too bright in a living room. Its levels
   were already low in the APA102's five-bit header (idle is 3 of 31), so a quarter of them rounds towards nothing; the new `level` option of
   `createStatusRing` scales the colours instead, which have 256 steps, and keeps the order between idle, work and an answer. The owner watched the

@@ -114,6 +114,10 @@ export interface CliOptions {
   ttsSpeed?: number;
   /** `--led-brightness`: the status ring's brightness, percent of its built-in levels (1-100). Default 5 (ring-brightness.ts). */
   ledBrightness?: number;
+  /** `--trust-speech`: act on whatever the recogniser heard, vouched for or not (spoken-guess.ts). Off by default. */
+  trustSpeech?: boolean;
+  /** `--tts modelpilot|<url>`: who speaks the replies when not espeak-ng on this box (speech-service.ts). */
+  ttsService?: string;
   ttsPitch?: number;
   /** `--target N`: the CEC logical address a `hearth cec` command is aimed at. */
   target?: number;
@@ -209,6 +213,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (env.HEARTH_CEC) opts.cec = env.HEARTH_CEC === "off" ? false : env.HEARTH_CEC;
   if (env.HEARTH_VOICE === "1") opts.voice = true;
   if (env.HEARTH_LEDS === "1") opts.leds = true;
+  if (env.HEARTH_TRUST_SPEECH === "1") opts.trustSpeech = true;
+  if (env.HEARTH_TTS) opts.ttsService = env.HEARTH_TTS.trim();
   if (env.HEARTH_LED_BRIGHTNESS) {
     const n = Number(env.HEARTH_LED_BRIGHTNESS);
     if (Number.isFinite(n) && n >= 1 && n <= 100) opts.ledBrightness = n;
@@ -261,6 +267,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       }
       case "--voice": opts.voice = true; break;
       case "--leds": opts.leds = true; break;
+      case "--trust-speech": opts.trustSpeech = true; break;
+      case "--tts": { const v = takeValue("--tts"); if (v !== undefined) opts.ttsService = v.trim(); break; }
       case "--led-brightness": {
         const v = takeValue("--led-brightness");
         if (v === undefined) break;
@@ -497,9 +505,14 @@ OPTIONS
       --voice             listen on the microphone too (linux)
       --asr <url>         OpenAI-compatible transcription base URL (or $TV_AGENT_ASR);
                           \`openai\` means https://api.openai.com/v1 (key in $TV_AGENT_API_KEY)
+                          \`modelpilot\` means the ModelPilot of --modelpilot, with its own key, asked for a
+                          confidence: a spoken sentence changes the room only when it is vouched for
       --asr-model <name>  transcription model (or $TV_AGENT_ASR_MODEL)
       --serve             keep listening until stopped, even with no terminal (a service)
       --leds              show each outcome on the APA102 status ring (linux)
+      --tts <s>           modelpilot | <url>: speak replies through that service, espeak-ng when it fails (or $HEARTH_TTS)
+      --trust-speech      act on a spoken sentence even when nothing vouches for the words (or $HEARTH_TRUST_SPEECH=1).
+                          Default: a misheard-looking sentence changes nothing and is asked for again
       --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 5;
                           "make your lights brighter" changes it too, and keeps it
       --wake <word>       act only on what is said after this word is heard;

@@ -34,9 +34,12 @@ import { runModelPilotCheck } from "./modelpilot-targets.js";
 import { runCecTool, runLab } from "./lab-run.js";
 import { runRingTool } from "./ring-tool.js";
 import { DEFAULT_LED_BRIGHTNESS, ringBrightnessTools } from "./ring-brightness.js";
-import { answer, listenForever, showOutcomes } from "./voice-loop.js";
+import { spokenGuessRule, type Utterance } from "./spoken-guess.js";
+import { recognitionPrompt, resolveSpeechService, type SpeechService } from "./speech-service.js";
+import type { OpenAiTranscriberOptions, TranscriptResult } from "@hearthkit/adapter-linux";
+import { answer, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
 import { configAsEnv, loadConfig } from "./config.js";
-import { loadTvModule, withTv, type TvModule } from "./tv-module.js";
+import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 
 const VERSION = "0.3.0";
 
@@ -110,7 +113,34 @@ async function main(): Promise<number> {
 
   // `--asr local`: recognition on this box. Built before the platform so a missing
   // model is the first thing said, not the thing found after the agent is up.
+  // Where speech is recognised and spoken when not on this box (speech-service.ts): `--asr` / `--tts` modelpilot or a URL.
+  const asrService = opts.voice ? resolveSpeechService({ value: opts.asrBaseUrl, target: opts.modelpilot, apiKey: opts.apiKey, model: opts.asrModel }, settings) : undefined;
+  const ttsService = opts.voice ? resolveSpeechService({ value: opts.ttsService, target: opts.modelpilot, apiKey: opts.apiKey }, settings) : undefined;
+  for (const [flag, s] of [["--asr", asrService], ["--tts", ttsService]] as const) {
+    if (s && "error" in s) { stderr.write(`hearth: ${flag}: ${s.error}
+`); return 2; }
+  }
+  // The last transcript and what the service said about it — its confidence is what lets a spoken sentence change the room.
+  let lastHeard: TranscriptResult | undefined;
+  const transcriber: OpenAiTranscriberOptions | undefined = asrService && !("error" in asrService)
+    ? {
+        baseUrl: asrService.baseUrl,
+        ...(asrService.model ? { model: asrService.model } : {}),
+        ...(asrService.apiKey ? { apiKey: asrService.apiKey } : {}),
+        ...(asrService.verbose ? { verbose: true, prompt: recognitionPrompt(opts.wakeWord) } : {}),
+        onResult: (r) => { lastHeard = r; },
+      }
+    : undefined;
+  const speaker = ttsService && !("error" in ttsService) ? ttsService : undefined;
+  if (opts.voice && (transcriber || speaker) && !opts.quiet && !opts.json) {
+    stderr.write(`hearth: speech — heard by ${asrService && !("error" in asrService) ? asrService.label : "this box"}, ` +
+      `spoken by ${speaker ? `${speaker.label} (espeak-ng when it fails)` : "espeak-ng"}
+`);
+  }
+
   let local: LocalListener | undefined;
+  // How a turn is going, told to a television module that shows it (`onVoice`); bound once the module is loaded.
+  let tell: ((event: VoiceEvent) => void) | undefined;
   const wantKws = opts.voice && opts.platform === "linux" && opts.wakeDetector === "kws";
   if (opts.voice && opts.platform === "linux" && (opts.asrBaseUrl === "local" || wantKws)) {
     try {
@@ -119,13 +149,15 @@ async function main(): Promise<number> {
       const kws = wantKws ? await resolveKws({ ...settings }, opts.wakeWord) : undefined;
       if (kws && !kws.ok) throw new Error(`--wake-detector kws: ${kws.why}`);
       let recogniser: Recogniser = "local";
-      if (opts.asrBaseUrl && opts.asrBaseUrl !== "local") {
-        recogniser = { baseUrl: opts.asrBaseUrl, model: opts.asrModel, apiKey: opts.apiKey };
+      if (transcriber) {
+        recogniser = transcriber;
       } else if (!opts.asrBaseUrl) {
         throw new Error("--wake-detector kws hears the wake word; something still has to recognise what follows. Give --asr local, --asr openai or --asr <url>");
       }
       local = await createLocalListener({ ...settings }, { err: (t) => { stderr.write(t); } }, {
         quiet: opts.quiet || opts.json, ring, recogniser, ...(kws?.ok ? { kws: kws.settings } : {}),
+        // The television module is loaded after the listener, so the wake is told through a late-bound teller.
+        onWake: () => { tell?.({ kind: "awake" }); },
       });
     } catch (err) {
       stderr.write(`hearth: ${err instanceof Error ? err.message : String(err)}\n`);
@@ -139,6 +171,7 @@ async function main(): Promise<number> {
   if (opts.tvModule) {
     try {
       tv = await loadTvModule(opts.tvModule, { ...settings });
+      tell = voiceTeller(tv);
     } catch (err) {
       stderr.write(`hearth: --tv-module ${opts.tvModule}: ${err instanceof Error ? err.message : String(err)}\n`);
       return 2;
@@ -146,7 +179,7 @@ async function main(): Promise<number> {
   }
   let platform: PlatformProvider;
   try {
-    platform = await openPlatform(opts, local, tv);
+    platform = await openPlatform(opts, local, tv, { transcriber, speaker });
   } catch (err) {
     stderr.write(`hearth: ${tv?.name ?? "the television"}: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
@@ -223,8 +256,17 @@ async function main(): Promise<number> {
 
   // Close the loop ModelPilot cannot close itself: its metric is cost per *successful* task, and the thing that knows
   // whether a plan worked is the read-back on this box. Ambiguous outcomes are reported as nothing (see `verdictFor`).
+  // A sentence from the microphone may change the room only when something vouches for the words (spoken-guess.ts).
+  let spokenNow: Utterance | undefined;
+  if (!opts.trustSpeech) agent.policy.add(spokenGuessRule(() => spokenNow));
   if (modelPilot) agent.events.on("plan:end", ({ outcome }) => { void modelPilot.wiring.report(outcome).catch(() => {}); });
 
+  if (tell) {
+    agent.events.on("plan:step", ({ outcome }) => {
+      const status = outcomeShown(outcome.status);
+      if (status) tell?.({ kind: "outcome", status });
+    });
+  }
   if (ring) {
     showOutcomes(agent, ring);
     // A command on its way is work, and the agent working out what to do next is work too: the ring moves
@@ -235,7 +277,11 @@ async function main(): Promise<number> {
 
   let failures = 0;
   const voice = platform.has("voice") ? platform.voice : undefined;
-  const handle = async (command: string): Promise<void> => {
+  const handle = async (command: string, from?: { spoken: true }): Promise<void> => {
+    spokenNow = from?.spoken ? { text: command, confidence: lastHeard?.confidence } : undefined;
+    lastHeard = undefined;
+    tell?.({ kind: "heard", text: command });
+    tell?.({ kind: "working" });
     try {
       await ring?.show("thinking");
       // Plan first, chat second — the same routing the television shell uses
@@ -288,6 +334,9 @@ async function main(): Promise<number> {
       if (opts.json) stdout.write(JSON.stringify({ ok: false, input: command, error: message }) + "\n");
       else stderr.write(`hearth: ${message}\n`);
       await ring?.show("failed");
+    } finally {
+      spokenNow = undefined;
+      tell?.({ kind: "idle" });
     }
   };
 
@@ -388,7 +437,10 @@ function confirmer(opts: CliOptions): (req: { name: string; args: Record<string,
   };
 }
 
-async function openPlatform(opts: CliOptions, local?: LocalListener, tv?: TvModule): Promise<PlatformProvider> {
+async function openPlatform(
+  opts: CliOptions, local?: LocalListener, tv?: TvModule,
+  speech: { transcriber?: OpenAiTranscriberOptions | undefined; speaker?: SpeechService | undefined } = {},
+): Promise<PlatformProvider> {
   if (opts.platform === "linux") {
     // Deliberately a clear error rather than a silent fall back to the mock:
     // "it ran and did nothing to my TV" is a much worse afternoon than "that
@@ -413,13 +465,15 @@ async function openPlatform(opts: CliOptions, local?: LocalListener, tv?: TvModu
               // no way to read. `parseArgs` has already said so out loud.
               ...(local ? { listener: local.listener } : {}),
               ...ttsOptions(linux, opts),
-              ...(opts.asrBaseUrl && !local
+              ...(speech.transcriber && !local ? { transcribe: linux.createOpenAiTranscriber(speech.transcriber) } : {}),
+              ...(speech.speaker
                 ? {
-                    transcribe: linux.createOpenAiTranscriber({
-                      baseUrl: opts.asrBaseUrl,
-                      ...(opts.asrModel ? { model: opts.asrModel } : {}),
-                      ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
+                    synthesize: linux.createOpenAiSpeechSynthesizer({
+                      baseUrl: speech.speaker.baseUrl,
+                      ...(speech.speaker.apiKey ? { apiKey: speech.speaker.apiKey } : {}),
                     }),
+                    onSpeechFallback: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (espeak-ng instead: ${reason})
+`); },
                   }
                 : {}),
             },
