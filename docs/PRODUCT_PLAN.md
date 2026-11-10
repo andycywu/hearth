@@ -47,6 +47,25 @@ build it five times.
 capability it needs is `verified` on this device — because someone's living
 room already reported it.
 
+## Revisited 2026-11-10 — a household and device agent
+
+The sentences above still hold; what sharpened is the order. Hearth is a
+**household / device AI agent**, and the first device it has to get right is a
+living-room television driven by a Raspberry Pi 3B beside it. The initial goal
+is reliable voice control of that television, **with verified results**, in
+Traditional Chinese, English and the mixed sentences a household says —
+「切到 HDMI 3」, 「幫我開 Netflix」, "switch to HDMI 1".
+
+The split of labour is fixed. The Pi does the lightweight, local work: wake
+word, voice activity detection, audio capture, device control, local safety
+and timeouts. Heavy inference — recognition, speech, language, vision — goes
+through ModelPilot or another explicitly configured service, and the Pi stores
+a ModelPilot credential, never a provider's key. Hearth owns device state,
+device action policy, local control, verification and household privacy;
+ModelPilot owns model execution, provider selection, STT / TTS routing,
+fallback and execution cost metadata. Device state does not move into
+ModelPilot. The work list that follows from this is [`BACKLOG.md`](BACKLOG.md).
+
 ## The flywheel
 
 Two wheels, one shared asset.

@@ -32,6 +32,22 @@ still needed, it is just no longer the top-level story.
 
 ---
 
+## November 2026 — the backlog that follows this roadmap
+
+The ten tasks below are done, and the product plan's milestones still stand.
+From 2026-11-10 the work list is [`BACKLOG.md`](BACKLOG.md): Hearth framed as
+a **household / device AI agent**, the first device a living-room television
+driven by a Raspberry Pi 3B beside it, and one goal for the next two sprints —
+a spoken command from a person that changes the set and is read back
+`verified`. The Pi keeps the local, always-on work (wake word, voice activity,
+capture, control, safety, timeouts); recognition, speech and understanding go
+through ModelPilot with only a ModelPilot credential on the box. The backlog
+carries the verified inventory, P0 / P1 / P2 items with acceptance criteria,
+the ModelPilot dependencies and the two sprints; this file keeps the record of
+how the runtime got here.
+
+---
+
 ## Where we are
 
 Shipped and verified (see [`STATUS.md`](STATUS.md)): the agent loop, the HAL and

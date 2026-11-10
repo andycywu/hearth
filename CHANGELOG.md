@@ -8,6 +8,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A backlog for a verified household and TV device agent, written from what the code and the reports actually
+  show (`docs/BACKLOG.md`).** Planning only — nothing was run on the Pi or sent to a television for it. Reading the
+  repository against the October–November direction found the shape of the gap: the local half (wake word, VAD, silence
+  gate, CEC, the private TV module, read-back verification, the spoken-text gate) is built and mock- or synthetic-voice
+  tested, the hosted half (recognition and speech through ModelPilot) is written against a mock the service does not serve
+  yet, and **no person has yet been heard** — every voice number is from a file or a robot. Three things the inventory
+  named that no earlier document had: the chat fallback lets a model drive tools turn by turn without a plan (HEA-P1-02),
+  verification has no timeout and no `unknown` distinct from `unverified` (HEA-P0-06), and the speech path has no retry
+  where the chat path has two (HEA-P0-02). P0 is the voice-to-TV pipeline, P1 the simulator, trajectory record and
+  benchmarks, P2 research parked until a device-control need shows. Two sprints follow, the first ending when one spoken
+  command from a person changes the set and reads back `verified`. `roadmap.md`, `PRODUCT_PLAN.md`, `STATUS.md`, the
+  handoff and the README point at it; no verification claim changed. 1325 tests.
 - **`--asr modelpilot` and `--tts modelpilot`: recognition and speech through ModelPilot, written against a contract it does not serve
   yet.** The on-box recogniser is a fallback, not a product (see the replay entry below), and a Pi 3B cannot speak with a natural voice
   in time to answer, so both move to the router, which picks the provider as it does for conversation and keeps the providers' keys —

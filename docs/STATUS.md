@@ -3,9 +3,11 @@
 A snapshot of what is built, what is verified, and by what. For the plan see
 [`roadmap.md`](roadmap.md) (software), [`PRODUCT_PLAN.md`](PRODUCT_PLAN.md) (product)
 and [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) (platform bring-up). For what an emulator structurally cannot answer, see
-[`HARDWARE_VERIFICATION.md`](HARDWARE_VERIFICATION.md).
+[`HARDWARE_VERIFICATION.md`](HARDWARE_VERIFICATION.md). The work list from
+2026-11-10 onwards — a verified household and TV device agent, P0 / P1 / P2 with
+acceptance criteria and the next two sprints — is [`BACKLOG.md`](BACKLOG.md).
 
-_Last updated: 2026-10-19 · released: v0.3.0 (2026-10-04) · previous: v0.2.0 (2026-08-28), v0.1.0 (2026-08-05)_
+_Last updated: 2026-11-10 (backlog pointer only; no verification claim changed since 2026-10-19) · released: v0.3.0 (2026-10-04) · previous: v0.2.0 (2026-08-28), v0.1.0 (2026-08-05)_
 
 **The honest one-line version: the runtime works, it has run on one real
 television — an HKC TTQ55UQ1CS on Tizen 7.0, where the capability probe is clean

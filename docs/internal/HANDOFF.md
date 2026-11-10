@@ -14,6 +14,10 @@ blocked on physical objects).
 
 ## Where the work is
 
+_2026-11-10: the ordered work list is now [`../BACKLOG.md`](../BACKLOG.md) — HEA-P0-01…07 and HEA-P1-01…05 with
+status, acceptance and a definition of done, plus two dated sprints. Sprint 1 ends when a person's spoken command
+changes the television and reads back `verified`. The list below is the state it was written from and still true._
+
 _Updated 2026-10-19. The software roadmap is finished; M1 (Hearth Hub) is built and mostly measured; what is left is a person
 speaking, a stranger installing, and hardware nobody here has._
 
