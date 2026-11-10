@@ -114,3 +114,22 @@ Living Room
   It was open on 2026-11-04; what opens it is a question for the set, not the
   Pi. Nothing was sent to the television. V1 (quiet-room rms) could not be
   measured for the same reason as the replay: no audio.
+- **2026-11-10, after the owner reseated the HAT and rebooted.** The codec came
+  up (`ac10x codec count: 1`, `ac108_set_sysclk 24000000`) and `arecord` from
+  `default` returns audio. The first capture after boot logged
+  `BUG: scheduling while atomic: arecord` in the ReSpeaker driver, and the data
+  still came back. **V1, measured for the first time:** the "quiet" room reads
+  rms 0.26–0.31 (peak 0.94, no clipping) on all four channels alike, lag-1
+  autocorrelation 0.44 — broadband noise, not speech or hum — with the ADC PGA
+  at 0 dB and the channel digital volume at 222/255 (+47 dB). Whether that is
+  the room (the set was on) or the HAT's floor at that gain is not settled; a
+  silence gate at 0.01 cannot fire against it, so until it is, every capture
+  goes to the recogniser. Two synthetic clips were then played into Hearth as
+  its microphone, no television module (its port is still closed): wake caught
+  both (`kws`, 1.7–2.0 s in); 「小聲一點」 was heard as 「小声鼎鼎」 and **changed
+  nothing** — the spoken-text gate held, the box's volume stayed 0.90 and the
+  turn went to ModelPilot as conversation (9.5 s, speech at 20.6 s); "turn it
+  down" was heard as `TURN IT DOWN`, matched the local skill, and took the box
+  from 0.90 to 0.80 with speech 0.9 s into the turn. That is the pipeline
+  working end to end on this build with a file for a mouth; the air, and the
+  television, are still to come.
