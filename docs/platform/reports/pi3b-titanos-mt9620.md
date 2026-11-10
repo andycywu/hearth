@@ -92,3 +92,25 @@ Living Room
 - Node 26.8.2 lives in `~/.local/node/bin`, on PATH only through `.profile`; a
   non-interactive ssh — and a systemd unit — starts without it.
 
+- **2026-11-10 — first test session after the backlog, read-only, from this PC over ssh.**
+  Pi on clean power (`get_throttled 0x0` before and after), brought to `93d98fd`
+  and built; the television on (CEC `pwr-state: on`) and answering ping at its
+  LAN address. `hearth report` read-only: 12 ok · 1 unsupported · 0 error, CEC
+  sees `tv` and the Pi as `Device on HDMI4`. Two things stopped the spoken
+  replay before it started, neither of them in Hearth. **The ReSpeaker's codec
+  has been dead since this boot**: `ac10x-codec 1-003b: failed to read register
+  0…` at 72 s after boot and `ac10x_write error` / `bcm2835-i2s … no PCM clock`
+  on every capture attempt; `arecord` returns no audio from `plughw:1,0` at the
+  native 4-channel format (I/O error) or from `default` (hangs until killed),
+  and PipeWire listed no source at first. The probe above still says
+  `voice ✅ advertised — arecord (capture)`, because it looks for the card, not
+  for a frame of audio — a capability that passes the probe and cannot capture
+  is the exact shape of defect this project exists to catch, and it is now in
+  the backlog (HEA-P0-01: the probe records one frame or says `unsupported`).
+  Likely the HAT's I²C link or power; needs reseating and a reboot at the set.
+  **The development set's debugging port is closed** on every address the
+  private notes record, so `--tv-module` cannot connect (`TimeoutError` from the
+  module's `/json/list` fetch, 5 s) and the replay exits before its first clip.
+  It was open on 2026-11-04; what opens it is a question for the set, not the
+  Pi. Nothing was sent to the television. V1 (quiet-room rms) could not be
+  measured for the same reason as the replay: no audio.

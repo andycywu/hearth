@@ -84,7 +84,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 - **Status:** PARTIAL. Detector, VAD, silence gate and capture timeout exist; no person has been heard and no rate has been measured.
 - **Priority:** P0.
-- **Scope:** `--wake-detector kws` becomes the default when its model is present, so no audio leaves the box before the word is heard. Measure false accepts and misses with a person at 1 m and 3 m, with the television silent and playing (V4, V11, V12). Tune the silence threshold from a real room (V1). Capture ends on silence or a bounded timeout, and says which. **Out of scope:** echo cancellation, barge-in, a custom-trained keyword model.
+- **Scope:** the voice probe proves capture with one short frame and reports `unsupported` with the kernel's reason when it cannot (found 2026-11-10: a dead codec passed as `advertised`). `--wake-detector kws` becomes the default when its model is present, so no audio leaves the box before the word is heard. Measure false accepts and misses with a person at 1 m and 3 m, with the television silent and playing (V4, V11, V12). Tune the silence threshold from a real room (V1). Capture ends on silence or a bounded timeout, and says which. **Out of scope:** echo cancellation, barge-in, a custom-trained keyword model.
 - **Dependencies:** a person at the Pi; `vcgencmd get_throttled` must read `0x0` before any timing is trusted (it was `0x50000` once; the cable).
 - **Acceptance:** wake ≥ 9/10 at 1 m for one speaker per language; 0 false accepts in a 30-minute quiet room and ≤ 1 in 30 minutes of television; every dropped capture is reported with its reason (`silence`, `timeout`); no transcription request is made before a wake in `kws` mode (asserted by a test on the pipeline, and by watching the request log on the Pi).
 - **Test plan:** unit — pipeline sends nothing to the transcriber before a wake event; replay — `tools/voice-replay.mjs` with recorded human clips; manual — V1, V4, V11, V12 filled into the results table.
@@ -305,6 +305,17 @@ in `bench/voice/`, and the simulator running the same commands in CI.
 
 ## 7. Hardware and software risks
 
+- **A dead microphone passes the probe.** On 2026-11-10 the ReSpeaker's codec
+  failed every I²C register read from boot and `arecord` returned no audio, and
+  `hearth report` still printed `voice ✅ advertised — arecord (capture)`. The
+  probe looks for a card, not for a frame. HEA-P0-01 gains: the voice probe
+  captures one short frame (or asks the pipeline to) and reports `unsupported`
+  with the kernel's reason when it cannot; the ring and the television say so.
+- **The development set's debugging port is not always open.** It was open
+  2026-11-04 and closed 2026-11-10 with the set on; until what opens it is
+  understood (private notes), every `--tv-module` run starts with a check and a
+  plain message, and the replay needs a CEC-only mode for the commands CEC can
+  verify (power, and input if the set honours `<Active Source>`).
 - **Nobody has been heard.** Every voice number is from a file or a robot. The
   first human run may invalidate the silence threshold, the wake word's
   spelling, and the 0.8 confidence bar at once. Mitigation: Sprint 1 does
