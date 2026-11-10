@@ -133,3 +133,12 @@ Living Room
   from 0.90 to 0.80 with speech 0.9 s into the turn. That is the pipeline
   working end to end on this build with a file for a mouth; the air, and the
   television, are still to come.
+- **2026-11-10, the ten synthetic clips against the set, over the network module at its new address.** The television
+  had moved to another DHCP address; the "closed" debugging port was the wrong host. English **3/3 verified**: "what's
+  the volume" answered 23 from a reading, "turn it down" took the set 23 → 13 by read-back, "switch to HDMI 3" was cut off
+  by the run's own 580 s limit. Chinese **0/7**: the on-box recogniser heard 小亮 · 小声鼎鼎 · 小大鼎鼎 · 小音量 · 叫静茉 ·
+  小ALLY姐 · 小面梭AS for seven ordinary commands, and the spoken-text gate held every time — nothing changed on the set
+  (the one `VERIFIED` mute was the owner's own mute, already on before the clip). The wake word was caught 10/10. Every
+  Chinese reply was spoken as "Chinese letter …" in English (fixed the same day: the voice follows the sentence). And the
+  supply was bad again: `get_throttled 0x50000` before and after, on the reseated HAT — the timings in this run are not
+  to be trusted and the cable or the supply is still the first thing to fix.

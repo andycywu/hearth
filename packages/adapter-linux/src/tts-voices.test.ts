@@ -62,6 +62,14 @@ describe("a voice choice from outside", () => {
     expect(espeakArgs({}, "hi")).toEqual(["--", "hi"]);
     expect(espeakArgs({ voice: "cmn", speed: 150, pitch: 40 }, "--stdout")).toEqual(["-v", "cmn", "-s", "150", "-p", "40", "--", "--stdout"]);
   });
+
+  it("speaks a Chinese sentence in Mandarin when no voice was chosen, and keeps a chosen voice for every sentence", () => {
+    // 2026-11-10: with no -v, espeak-ng read 「音量已調低」 as "Chinese letter" four times over, in English.
+    expect(espeakArgs({}, "音量已調低")).toEqual(["-v", "cmn", "--", "音量已調低"]);
+    expect(espeakArgs({}, "Volume is 23, and HDMI 3 is 切到了")).toEqual(["-v", "cmn", "--", "Volume is 23, and HDMI 3 is 切到了"]);
+    expect(espeakArgs({}, "The volume is 23.")).toEqual(["--", "The volume is 23."]);
+    expect(espeakArgs({ voice: "en-us" }, "音量已調低")).toEqual(["-v", "en-us", "--", "音量已調低"]);
+  });
 });
 
 describe("what the ring is showing, for another process to read", () => {

@@ -71,7 +71,7 @@ synthetic voice, or a named piece is missing. **MISSING** — not built.
 | Virtual television | PARTIAL | The in-memory adapter (`packages/acceptance/src/mocks.ts`), a CEC mock bus that misbehaves like hardware, four P0 scenarios headless, six-target plan acceptance. No deterministic scenario set with delays, no-signal or recovery. |
 | Benchmarks | PARTIAL | `bench/voice/commands.json` (10 commands) with record / synth / replay tools; `hearth stt bench`; `pnpm bench` for the agent loop and planning cost. No repeated runs, no P95, no cost per verified task, no TTS comparison. |
 | Security (0600 env file, no key on a command line, policy gate, no shell from voice) | PARTIAL | Since 2026-11-10 the only key a box may hold is ModelPilot's (`MODELPILOT_*` in `~/.config/hearth/env`; `--llm`, `--asr openai|<url>`, `TV_AGENT_API_KEY` removed, and `hearth setup` names a leftover provider key); the TV module is never handed the key on a command line; the tool set is a fixed catalogue. **Unreviewed:** what the terminal log contains (transcripts), and a written statement of behaviour when the network is down. |
-| Tests, logs | DONE | 1319 tests across 19 packages, CI green. Logs are the terminal; there is no structured log or trajectory record. |
+| Tests, logs | DONE | 1320 tests across 19 packages, CI green. Logs are the terminal; there is no structured log or trajectory record. |
 | **A person's spoken command, end to end** | **MISSING** | Nobody has been heard. Files, synthetic voices and a scripted microphone only. [`VOICE_TEST_PLAN.md`](VOICE_TEST_PLAN.md) V1–V16 is the list. |
 
 ## 2. P0 — a working voice-to-TV pipeline

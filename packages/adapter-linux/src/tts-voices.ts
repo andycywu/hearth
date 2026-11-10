@@ -99,13 +99,27 @@ export function validateTtsChoice(input: unknown): { ok: true; choice: TtsChoice
 }
 
 /**
+ * The voice a sentence is spoken with when none was chosen: Mandarin for a sentence with Han characters in it,
+ * espeak-ng's own default (English) otherwise. A voice the owner chose is always kept.
+ *
+ * Found 2026-11-10, listening to the replay from the room: every Chinese reply came out as "Chinese letter, Chinese
+ * letter, …", because with no `-v` espeak-ng speaks English and names each character it cannot say. The language of
+ * a reply is the model's choice per sentence, so the voice has to follow the sentence, not the config.
+ */
+export function voiceForText(chosen: string | undefined, text: string): string | undefined {
+  if (chosen) return chosen;
+  return /\p{Script=Han}/u.test(text) ? "cmn" : undefined;
+}
+
+/**
  * The argument list for speaking `text`. The text goes after `--` so that "--stdout" said aloud is a
  * sentence and not a flag, and the voice name was validated above, so neither can become a different
  * command.
  */
 export function espeakArgs(choice: TtsChoice, text: string): string[] {
+  const voice = voiceForText(choice.voice, text);
   return [
-    ...(choice.voice ? ["-v", choice.voice] : []),
+    ...(voice ? ["-v", voice] : []),
     ...(choice.speed !== undefined ? ["-s", String(choice.speed)] : []),
     ...(choice.pitch !== undefined ? ["-p", String(choice.pitch)] : []),
     "--", text,

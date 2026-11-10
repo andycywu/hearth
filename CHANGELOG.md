@@ -22,7 +22,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now insists on the ModelPilot key for `--asr modelpilot`, writes an env template that names only `MODELPILOT_*`
   keys, and reports a leftover `TV_AGENT_API_KEY` as a key to delete and revoke. Not touched, and named so nobody
   assumes: the Kotlin side of the Android host still has `getLlmApiKey` and the `-e key` intent extra, unused by
-  the bundle, to be removed the next time the APK is built. 1319 tests (eight endpoint-resolver tests gone, two
+  the bundle, to be removed the next time the APK is built. 1320 tests (eight endpoint-resolver tests gone, two
   CLI tests added).
 
 ### Added
@@ -619,6 +619,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A Chinese reply is spoken in Mandarin, not spelled out in English.** Heard from the room on 2026-11-10 while the
+  replay ran: every Chinese answer came out as "Chinese letter, Chinese letter, …", because with no `-v` espeak-ng
+  speaks English and names each character it cannot say, and the box had no voice configured. The model chooses the
+  language per sentence, so the voice now follows the sentence: Han characters in it and no chosen voice → `cmn`;
+  a voice the owner chose is kept for everything (`voiceForText`, `adapter-linux/src/tts-voices.ts`). The espeak-ng
+  voice is still robotic by construction; `--tts modelpilot` is the way to a natural one. 1320 tests.
 - **What `hearth setup` wrote to `config.json` reached the parser and nothing else.** The keyword spotter's model path, among others, is read where
   the listener is built, from the environment alone, so a Pi that setup had configured for `--wake-detector kws` refused to start with
   "HEARTH_KWS_MODEL_PATH is not set" — the setting was in the file it had just been told to trust. `main.ts` now builds the config-under-environment
