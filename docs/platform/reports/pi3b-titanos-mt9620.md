@@ -142,3 +142,15 @@ Living Room
   Chinese reply was spoken as "Chinese letter …" in English (fixed the same day: the voice follows the sentence). And the
   supply was bad again: `get_throttled 0x50000` before and after, on the reseated HAT — the timings in this run are not
   to be trusted and the cable or the supply is still the first thing to fix.
+- **2026-11-10, afternoon, read-only, the set muted by the owner.** Pi at
+  `b68c9be`. The voice probe now records a frame instead of reading the card
+  list: `hearth report` on this box answers `voice.engines ✅ arecord (capture:
+  1 s frame captured from "default" (32044 bytes)), espeak-ng (TTS)` — 44 header
+  bytes plus one second of 16 kHz mono, exactly — and `/tmp/hearth-probe.wav`
+  is left behind to check. 12 ok · 1 unsupported · 0 error, CEC still sees the
+  set. `hearth setup --no-save` reports the env file at mode 600 (the new refusal
+  does not trigger), still names the leftover `TV_AGENT_API_KEY`, and the wake
+  word row is unchanged. **`get_throttled` read `0x50000` before and after** —
+  the under-voltage of the morning persists through the reboot, so the power
+  supply or cable is still the first thing to change before any timing is
+  trusted. Nothing was sent to the television and nothing was spoken.
