@@ -12,7 +12,7 @@
  * machine has to be trusted more than a tool that reports — and the report is
  * the thing people can check.
  */
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, readFile, stat, writeFile } from "node:fs/promises";
 import { execPath, version as nodeVersion } from "node:process";
 import { dirname, join } from "node:path";
 import { createLinuxCecTransport, describeHost, detectAudioBackend, detectVoice, systemRunner, type Runner } from "@hearthkit/adapter-linux";
@@ -41,6 +41,16 @@ export interface SetupDeps {
   readFile?: (path: string) => Promise<string>;
   /** Where `HEARTH_STT_*` are read from for `--asr local`. Default `process.env`. */
   env?: Record<string, string | undefined>;
+  /** Reads the microphone probe's frame; substituted in tests so no file is touched. */
+  readCapture?: (path: string) => Promise<Uint8Array>;
+  /** The permission bits of a file (`0o600`), or undefined when it does not exist. Substituted in tests. */
+  fileMode?: (path: string) => Promise<number | undefined>;
+}
+
+/** On Windows the bits mean nothing (every file reads 0666), so there is nothing to refuse. */
+async function defaultFileMode(path: string): Promise<number | undefined> {
+  if (process.platform === "win32") return undefined;
+  return stat(path).then((s) => s.mode & 0o777, () => undefined);
 }
 
 interface Finding {
@@ -113,7 +123,8 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
   const previous = await loadConfig(path);
 
   // --- voice -------------------------------------------------------------------
-  const heard = await detectVoice(run);
+  // With a frame recorded, not a card listed: see `detectVoice`. `readCapture` is the test seam.
+  const heard = await detectVoice(run, { probeDevice: "default", ...(deps.readCapture ? { readCapture: deps.readCapture } : {}) });
   const asr = opts.asrBaseUrl;
   const local = asr === "local";
   const sttEnv = local ? localSttEnv(deps.env ?? process.env) : {};
@@ -128,6 +139,15 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
   const keyFile = join(dirname(path), "env");
   const keyFileText = await (deps.readFile ?? ((p: string) => readFile(p, "utf8")))(keyFile).catch(() => "");
   const keyInFile = new RegExp(`^${mpKeyVariable}=\\S+`, "m").test(keyFileText);
+  // The one credential on the box is only as private as this file's mode. Group- or world-readable is refused — not
+  // warned about — because `hearth setup` is the step that tells the service to read it, and writing a unit that
+  // reads a key anyone on the box can read would be setup doing the leaking.
+  const keyFileMode = await (deps.fileMode ?? defaultFileMode)(keyFile).catch(() => undefined);
+  const keyFileExposed = keyFileMode !== undefined && (keyFileMode & 0o077) !== 0;
+  if (keyFileExposed) {
+    findings.push({ what: "Keys", ok: false, detail: `${keyFile} is mode 0${keyFileMode.toString(8)} — other users on this box can read the key`,
+      fix: `chmod 600 ${keyFile}; setup writes nothing until it is.` });
+  }
   const keyInEnv = Boolean((deps.env ?? process.env)[mpKeyVariable]);
   const keyMissing = hosted && mpTarget !== "off" && !keyInEnv && !keyInFile;
   // A provider's key left over from before 2026-11-10 is a credential this box no longer uses and should not hold.
@@ -152,8 +172,12 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
       : { what: "Voice", ok: "partial", detail: "microphone (arecord) and speech (espeak-ng) are here, but nothing turns speech into text",
           fix: "Re-run with `--asr modelpilot` (recognition through ModelPilot; needs its key in ~/.config/hearth/env) or `--asr local` (on this box; see docs/edge-voice.md)." });
   } else if (heard.tts) {
-    findings.push({ what: "Voice", ok: "partial", detail: "can speak (espeak-ng) but has no capture device",
-      fix: "Plug in a microphone or a ReSpeaker HAT; `arecord -l` should list a card." });
+    findings.push(heard.captureDetail.startsWith("no capture")
+      ? { what: "Voice", ok: "partial", detail: "can speak (espeak-ng) but has no capture device",
+          fix: "Plug in a microphone or a ReSpeaker HAT; `arecord -l` should list a card." }
+      // Listed and dead: the shape of defect that passed as `advertised` on 2026-11-10.
+      : { what: "Voice", ok: false, detail: `can speak (espeak-ng); ${heard.captureDetail}`,
+          fix: "The card is there and returns no audio: check `dmesg` for the codec, reseat the HAT, reboot, then `arecord -d 1 /tmp/t.wav` by hand." });
   } else if (heard.capture) {
     findings.push({ what: "Voice", ok: "partial", detail: "has a microphone but nothing to speak with",
       fix: "`sudo apt install espeak-ng`" });
@@ -242,6 +266,10 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
   // --- write --------------------------------------------------------------------
   const unitPath = deps.unitPath ?? join(dirname(path), "hearth.service");
   const envPath = join(dirname(path), "env");
+  if (opts.save && keyFileExposed) {
+    if (!opts.json) io.out(`Nothing written: ${envPath} is readable by others. chmod 600 it and run setup again.\n`);
+    return 1;
+  }
   if (opts.save) {
     await saveConfig(config, path);
     // The key goes in a 0600 file beside the config — never in config.json,

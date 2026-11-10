@@ -62,7 +62,7 @@ interface ConfirmRequest { name: string; args: Record<string, unknown>; descript
 "tool:result" { name: string; result: unknown }
 "turn:end"    { output: string }
 "plan:start"  { plan: Plan }              // the goal path
-"plan:step"   { outcome: StepOutcome }    // after each step, with its status
+"plan:step"   { outcome: StepOutcome }    // after each step, with its status — and `expected` / `actual` when a read-back was involved
 "plan:end"    { outcome: PlanOutcome }
 "policy:decision" { entry: PolicyAuditEntry }   // from either path
 "error"       { error: Error }

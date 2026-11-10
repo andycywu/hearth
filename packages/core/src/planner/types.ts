@@ -128,6 +128,13 @@ export interface StepOutcome {
   provider?: string;
   attempts: number;
   detail?: string;
+  /**
+   * What verification wanted, as `path = value` — set on every step that was read back, whether the read agreed
+   * (`verified`), disagreed (`failed`) or could not be had (`unverified`). Absent on a step with nothing to verify.
+   */
+  expected?: string;
+  /** What the device actually read back for that path; `unknown` when it could not be read at all. */
+  actual?: string;
 }
 
 export interface PlanOutcome {

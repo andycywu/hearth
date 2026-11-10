@@ -10,6 +10,8 @@ export interface CliOptions {
   platform: "mock" | "linux";
   /** Don't print the tool trace to stderr. */
   quiet: boolean;
+  /** `--quiet-transcripts`: log that something was heard and what came of it, never the words. */
+  quietTranscripts: boolean;
   /** Answer confirmation prompts without asking. Needed when stdin is a pipe. */
   yes: boolean;
   json: boolean;
@@ -169,6 +171,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     commands: [],
     platform: "mock",
     quiet: false,
+    quietTranscripts: false,
     yes: false,
     voice: false,
     leds: false,
@@ -261,6 +264,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "-h": case "--help": opts.help = true; break;
       case "-v": case "--version": opts.version = true; break;
       case "-q": case "--quiet": opts.quiet = true; break;
+      case "--quiet-transcripts": opts.quietTranscripts = true; break;
       case "-y": case "--yes": opts.yes = true; break;
       case "--json": opts.json = true; break;
       case "--platform": {
@@ -564,6 +568,7 @@ REPORT OPTIONS
       --intents "a;b"     scenarios for goal mode (default: the four P0 scenarios)
   -y, --yes               approve confirmation prompts without asking
   -q, --quiet             don't print the tool trace to stderr
+      --quiet-transcripts don't print what was heard, only that it was and what came of it
       --json              print one JSON object per turn on stdout
   -h, --help              this
   -v, --version           print the version

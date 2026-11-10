@@ -1,4 +1,4 @@
-import type { Capability, StateEffect } from "../capabilities/types.js";
+import type { Capability, StateEffect, StatePredicate } from "../capabilities/types.js";
 import type { CapabilityGraph } from "../capabilities/graph.js";
 import type { PolicyEngine, Actor, PolicyAuditEntry } from "../policy/policy.js";
 import type { ToolRegistry } from "../tools/registry.js";
@@ -41,6 +41,22 @@ export interface PlanExecutorOptions {
   /** Every policy decision, for the audit trail. */
   onPolicy?: (entry: PolicyAuditEntry) => void;
   now?: () => number;
+  /**
+   * How long a read-back may take before the step is `unverified: timed out`. A television that stops answering
+   * must not stop the turn, and a read that never came back is not a `failed` — nothing was read to disagree with.
+   */
+  verifyTimeoutMs?: number;
+}
+
+/** Generous: a CEC round trip is under a second, the private module's reads a few; eight is the device-power bound already in the catalogue. */
+export const DEFAULT_VERIFY_TIMEOUT_MS = 8_000;
+
+/** What a verification found: the verdict, and the evidence a person can check it against. */
+interface Verdict {
+  status: "verified" | "unverified" | "failed";
+  expected?: string;
+  actual?: string;
+  detail?: string;
 }
 
 export class PlanExecutor {
@@ -114,6 +130,7 @@ export class PlanExecutor {
     const routes: Action[] = [step.action, ...(step.fallbacks ?? [])];
     let attempts = 0;
     let lastDetail = "";
+    let lastEvidence: Pick<StepOutcome, "expected" | "actual"> = {};
     // Set only when every route we tried said "this device cannot", so a plan
     // that ran out of *working* routes is still reported as a failure.
     let unsupported = false;
@@ -153,7 +170,11 @@ export class PlanExecutor {
         this.commit(step.expectedResult, "assumed", 0.6);
 
         const verdict = await this.verify(step, capability);
-        if (verdict === "verified") {
+        const evidence: Pick<StepOutcome, "expected" | "actual"> = {
+          ...(verdict.expected !== undefined ? { expected: verdict.expected } : {}),
+          ...(verdict.actual !== undefined ? { actual: verdict.actual } : {}),
+        };
+        if (verdict.status === "verified") {
           // Only for verification that did not *read*. A read-back has already put
           // the device's own answer in the world at full confidence, and
           // overwriting it with what we asked for would replace an observation
@@ -163,12 +184,16 @@ export class PlanExecutor {
             this.commit(step.expectedResult, "tool", 1);
           }
           this.opts.graph.confirm(capability.id, capability.provider);
-          return { step, status: "verified", attempts, provider: capability.provider };
+          return { step, status: "verified", attempts, provider: capability.provider, ...evidence };
         }
-        if (verdict === "unverified") {
-          return { step, status: "unverified", attempts, provider: capability.provider, detail: reasonFor(capability) };
+        if (verdict.status === "unverified") {
+          return {
+            step, status: "unverified", attempts, provider: capability.provider,
+            detail: verdict.detail ?? reasonFor(capability), ...evidence,
+          };
         }
-        lastDetail = "the device did not end up in the expected state";
+        lastDetail = verdict.detail ?? "the device did not end up in the expected state";
+        lastEvidence = evidence;
       }
     }
 
@@ -177,6 +202,7 @@ export class PlanExecutor {
       status: step.optional ? "skipped" : unsupported ? "unsupported" : "failed",
       attempts,
       ...(lastDetail ? { detail: lastDetail } : {}),
+      ...lastEvidence,
     };
   }
 
@@ -240,15 +266,28 @@ export class PlanExecutor {
     }
   }
 
-  private async verify(step: PlanStep, capability: Capability): Promise<"verified" | "unverified" | "failed"> {
+  private async verify(step: PlanStep, capability: Capability): Promise<Verdict> {
     const v = step.verification ?? capability.verification;
-    if (!v || v.kind === "none") return "unverified";
+    if (!v || v.kind === "none") return { status: "unverified" };
 
     if (v.kind === "read_back") {
+      const expected = wanted(v.predicate);
       const reader = this.opts.graph.get(v.capability);
-      if (!reader?.tool) return "unverified";
-      const read = await this.invoke(reader, {});
-      if (!read.ok) return "unverified"; // could not look; do not claim failure
+      if (!reader?.tool) {
+        return { status: "unverified", expected, actual: "unknown", detail: `nothing here can read it back: ${v.capability} is not available` };
+      }
+      // Bounded. A read that never returns is `unverified: timed out`, never `failed`: nothing was read to disagree
+      // with, and a turn that waits forever on a television that stopped answering is a turn nobody gets a reply to.
+      const timeoutMs = this.opts.verifyTimeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS;
+      const read = await withinMs(this.invoke(reader, {}), timeoutMs);
+      if (read === TIMED_OUT) {
+        return { status: "unverified", expected, actual: "unknown", detail: `the read-back timed out after ${timeoutMs} ms` };
+      }
+      if (!read.ok) {
+        // Could not look; do not claim failure. `unknown` is the device being unreadable, which is a different fact
+        // from "read, and it did not match" — one sends someone to the cable, the other to the command.
+        return { status: "unverified", expected, actual: "unknown", detail: `the device could not be read: ${read.detail}` };
+      }
       // The same rule as `state` below, and for the same reason: our own
       // optimistic write is sitting on this path already, so a reader that
       // *succeeded without answering* would leave the assumption standing and be
@@ -259,24 +298,35 @@ export class PlanExecutor {
       // The wrong answer here is the worst one this system can give: a confident
       // `verified` for a console that never woke up.
       const backing = this.opts.world.get(v.predicate.path)?.source;
-      if (backing === undefined || backing === "assumed" || backing === "inferred") return "unverified";
-      return evaluate(this.opts.world, v.predicate) === "true" ? "verified" : "failed";
+      if (backing === undefined || backing === "assumed" || backing === "inferred") {
+        return { status: "unverified", expected, actual: "unknown", detail: `the device answered without reporting ${v.predicate.path}` };
+      }
+      const actual = String(this.opts.world.value(v.predicate.path));
+      return evaluate(this.opts.world, v.predicate) === "true"
+        ? { status: "verified", expected, actual }
+        : { status: "failed", expected, actual, detail: `read back ${v.predicate.path} = ${actual}, wanted ${expected}` };
     }
 
     if (v.kind === "state") {
+      const expected = wanted(v.predicate);
       // Our own optimistic write must not be allowed to verify itself. Only
       // evidence counts — a tool read, a probe, a sensor, or the user saying so —
       // otherwise every unverifiable action would report `verified` on the
       // strength of the assumption it just made.
       const backing = this.opts.world.get(v.predicate.path)?.source;
-      if (backing === undefined || backing === "assumed" || backing === "inferred") return "unverified";
+      if (backing === undefined || backing === "assumed" || backing === "inferred") {
+        return { status: "unverified", expected, actual: "unknown" };
+      }
+      const actual = String(this.opts.world.value(v.predicate.path));
       const truth = evaluate(this.opts.world, v.predicate);
-      return truth === "true" ? "verified" : truth === "unknown" ? "unverified" : "failed";
+      return truth === "true" ? { status: "verified", expected, actual }
+        : truth === "unknown" ? { status: "unverified", expected, actual: "unknown" }
+        : { status: "failed", expected, actual, detail: `${v.predicate.path} reads ${actual}, wanted ${expected}` };
     }
 
     // Perception-backed verification needs a sensor and an event loop; until
     // there is one, saying "unverified" is the honest answer.
-    return "unverified";
+    return { status: "unverified" };
   }
 
   private commit(effects: StateEffect[], source: "assumed" | "tool", confidence: number): void {
@@ -305,4 +355,27 @@ function satisfiedAlready(world: WorldModel, effects: StateEffect[]): boolean {
 function reasonFor(capability: Capability): string {
   const v = capability.verification;
   return v?.kind === "none" ? v.because : "nothing on this device can confirm it";
+}
+
+/** What a predicate asks for, in the words the outcome carries: `tv.volume = 13 ±8`, `tv.power ≠ off`. */
+export function wanted(p: StatePredicate): string {
+  if (p.equals !== undefined) return `${p.path} = ${String(p.equals)}${p.within !== undefined ? ` ±${p.within}` : ""}`;
+  if (p.notEquals !== undefined) return `${p.path} ≠ ${String(p.notEquals)}`;
+  if (p.oneOf !== undefined) return `${p.path} in [${p.oneOf.map(String).join(", ")}]`;
+  if (p.gte !== undefined) return `${p.path} ≥ ${p.gte}`;
+  if (p.lte !== undefined) return `${p.path} ≤ ${p.lte}`;
+  return `${p.path} known`;
+}
+
+const TIMED_OUT = Symbol("timed out");
+
+/** The promise's value, or `TIMED_OUT` once `ms` have passed — the promise itself is left to settle on its own. */
+async function withinMs<T>(p: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<typeof TIMED_OUT>((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), ms); });
+  try {
+    return await Promise.race([p, limit]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }

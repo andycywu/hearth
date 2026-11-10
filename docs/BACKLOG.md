@@ -82,7 +82,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-01 — Wake word and voice activity detection
 
-- **Status:** PARTIAL. Detector, VAD, silence gate and capture timeout exist; no person has been heard and no rate has been measured.
+- **Status:** PARTIAL. Detector, VAD, silence gate and capture timeout exist; no person has been heard and no rate has been measured. **2026-11-10:** the probe half is done — `detectVoice` records a 1 s frame and a listed card that returns no audio is reported with the kernel's reason in `hearth report`, `hearth setup` and the platform probe.
 - **Priority:** P0.
 - **Scope:** the voice probe proves capture with one short frame and reports `unsupported` with the kernel's reason when it cannot (found 2026-11-10: a dead codec passed as `advertised`). `--wake-detector kws` becomes the default when its model is present, so no audio leaves the box before the word is heard. Measure false accepts and misses with a person at 1 m and 3 m, with the television silent and playing (V4, V11, V12). Tune the silence threshold from a real room (V1). Capture ends on silence or a bounded timeout, and says which. **Out of scope:** echo cancellation, barge-in, a custom-trained keyword model.
 - **Dependencies:** a person at the Pi; `vcgencmd get_throttled` must read `0x0` before any timing is trusted (it was `0x50000` once; the cable).
@@ -121,7 +121,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-04 — Intent and action contract
 
-- **Status:** DONE in code; MISSING as a document a reviewer can check against.
+- **Status:** DONE 2026-11-10 — `docs/intent-contract.md`, pinned by `intent-contract.test.ts` (core) and `voice-reach.test.ts` (CLI); `policy-and-safety.md` links it.
 - **Priority:** P0.
 - **Scope:** one page listing the device actions a spoken sentence may cause — power, input, volume, mute, application launch, status — each with its schema, risk level, the read that verifies it and the allowlist of values (input names, the set of launchable apps). The spoken-text gate's bar (0.8) and the skill patterns are part of it. Application launch on the television from the Pi needs a provider (the TV module; CEC cannot do it); until one exists it is `unsupported` and the document says so. **Out of scope:** new capabilities; free-form shell or key sequences from voice.
 - **Dependencies:** none.
@@ -147,7 +147,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-06 — Device verification
 
-- **Status:** DONE for read-back verification; MISSING the timeout, the `unknown` outcome, and the human-intervention path.
+- **Status:** DONE for read-back verification; **2026-11-10:** the timeout (`verifyTimeoutMs`, default 8 s → `unverified: timed out`), `expected` / `actual` on every read-back step and the `actual: unknown` outcome are in and tested (`executor.test.ts`), and the step line prints them. MISSING the ask-back on a `failed` state change and one replay on the set showing the new fields.
 - **Priority:** P0.
 - **Scope:** a verification timeout per step (a read that takes longer than the bound is `unverified: timed out`, never `failed`); expected-versus-actual recorded on every verified or failed step (the predicate, the value read, the value wanted); an explicit `unknown` detail when the device cannot be read at all, distinct from "read, and it did not match"; when the outcome is `failed` or `unknown` on a state-changing step, the turn says so and asks the person whether to try again — never a silent retry on a television someone is watching. Screenshot or system-state verification for the development set goes to the private module (it is the only thing that can read the set's screen). **Out of scope:** camera-based verification (P2).
 - **Dependencies:** HEA-P0-05 for the module's reads.
@@ -160,7 +160,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-07 — Security and reliability
 
-- **Status:** PARTIAL. Credentials and the policy gate are in place; logging and network-down behaviour are undocumented.
+- **Status:** PARTIAL. Credentials and the policy gate are in place. **2026-11-10:** written down in `policy-and-safety.md` ("What a sentence can reach, and what the box holds"); (1) the env-file mode is refused by `hearth setup` when not `0600`, (2) the no-shell-from-voice boundary is pinned by `voice-reach.test.ts`, (3) `--quiet-transcripts` exists and is tested, (5) is stated. Open: (4) the network-down run in the room (V14).
 - **Priority:** P0.
 - **Scope:** write down and test: (1) the only credential on the box is a ModelPilot key in a 0600 file, read by the launcher and never printed; (2) the voice path reaches only the capability catalogue — no `hearth lab`, `hearth cec` or shell verb is reachable from a sentence, pinned by a test; (3) what is logged — the recognised words at most, never audio, and a `--quiet-transcripts` option that logs only outcomes; (4) network down: local skills still act (volume, mute, power over CEC), everything else says "I cannot reach ModelPilot" in the reply and the ring; (5) the service's least privilege (user unit, `video` and `audio` groups only). **Out of scope:** a full threat model (see `SECURITY_REVIEW.md`), encryption at rest on the SD card.
 - **Dependencies:** none.
@@ -307,7 +307,7 @@ in `bench/voice/`, and the simulator running the same commands in CI.
 
 - **A dead microphone passes the probe.** On 2026-11-10 the ReSpeaker's codec
   failed every I²C register read from boot and `arecord` returned no audio, and
-  `hearth report` still printed `voice ✅ advertised — arecord (capture)`. The
+  `hearth report` still printed `voice ✅ advertised — arecord (capture)` (fixed the same day: the probe records a frame). The
   probe looks for a card, not for a frame. HEA-P0-01 gains: the voice probe
   captures one short frame (or asks the pipeline to) and reports `unsupported`
   with the kernel's reason when it cannot; the ring and the television say so.

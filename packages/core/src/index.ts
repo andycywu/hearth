@@ -86,7 +86,7 @@ export {
   GoalPlanner, argsFor, remainingGap, buildStep, callable, type GoalPlannerOptions,
 } from "./planner/planner.js";
 export { createLlmPlanner, parseSteps, type LlmPlannerOptions } from "./planner/llm-planner.js";
-export { PlanExecutor, type PlanExecutorOptions } from "./planner/executor.js";
+export { PlanExecutor, DEFAULT_VERIFY_TIMEOUT_MS, wanted, type PlanExecutorOptions } from "./planner/executor.js";
 export { PlanningMeter, type PlanningSnapshot, type CostProjection } from "./planner/meter.js";
 export { evaluate, allTrue, unsatisfied, interpolate, targetValue, type Truth } from "./planner/predicates.js";
 export type {

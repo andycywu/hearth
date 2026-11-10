@@ -3,7 +3,8 @@ import { createWebAdapter } from "@hearthkit/adapter-web";
 import { createCecTransport, createMockCecBus, MOCK_LIVING_ROOM } from "@hearthkit/adapter-cec";
 import { parseArgs } from "./args.js";
 import { assembleRoom } from "./room.js";
-import { runReport } from "./report.js";
+import { linuxSpeechEngines, runReport } from "./report.js";
+import type { Runner } from "@hearthkit/adapter-linux";
 
 /**
  * The report, end to end, against the in-memory TV and a mock CEC bus.
@@ -93,5 +94,28 @@ describe("hearth report", () => {
     expect(report.device.os).toBe("web");
     expect(report.intents).toHaveLength(1);
     expect(Array.isArray(report.notes)).toBe(true);
+  });
+});
+
+describe("the voice.engines row on linux", () => {
+  const listing = "**** List of CAPTURE Hardware Devices ****\ncard 1: seeed4micvoicec [seeed-4mic-voicecard], device 0\n";
+  const runner = (capture: { code: number; stderr: string }): Runner => async (cmd, args) =>
+    cmd === "espeak-ng" ? { code: 0, stdout: "eSpeak NG text-to-speech: 1.52\n", stderr: "" }
+    : args[0] === "-l" ? { code: 0, stdout: listing, stderr: "" }
+    : { ...capture, stdout: "" };
+
+  it("says the microphone captured a frame, with its size, when it did", async () => {
+    const engines = await linuxSpeechEngines(runner({ code: 0, stderr: "Recording WAVE …\n" }), {
+      probeDevice: "default", readCapture: async () => new Uint8Array(32044),
+    });
+    expect(engines).toEqual(['arecord (capture: 1 s frame captured from "default" (32044 bytes))', "espeak-ng (TTS)"]);
+  });
+
+  it("keeps a listed card that cannot capture in the row, with the reason, instead of dropping it or passing it", async () => {
+    // The row that read `arecord (capture)` about a dead codec on 2026-11-10.
+    const engines = await linuxSpeechEngines(runner({ code: 1, stderr: "arecord: pcm_read:2221: read error: Input/output error\n" }), {
+      probeDevice: "default", readCapture: async () => new Uint8Array(0),
+    });
+    expect(engines).toEqual(['arecord (cannot capture: a card is listed, but a 1 s capture from "default" failed: arecord: pcm_read:2221: read error: Input/output error)', "espeak-ng (TTS)"]);
   });
 });

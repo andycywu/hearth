@@ -5,6 +5,9 @@
 > the cost of adding it later is every call site.
 
 Implementation: [`packages/core/src/policy/`](../packages/core/src/policy/).
+What a spoken sentence may reach at all — every capability, its allowlist, its
+risk level and the read that verifies it — is one page:
+[`intent-contract.md`](intent-contract.md), pinned to the catalogue by a test.
 
 ## Where it sits
 
@@ -141,6 +144,36 @@ used to run anyway; now it is **declined**, because an agent with nobody to ask
 should not take the screen away from whoever is watching. A host that genuinely
 has no user — a bring-up script, a kiosk — says so with `unattended: true`.
 Every host in this repo already supplies a handler, so nothing shipped changes.
+
+## What a sentence can reach, and what the box holds
+
+Written down 2026-11-10 for backlog item HEA-P0-07; each line names the test or
+the code that keeps it true.
+
+1. **One credential on the box.** A ModelPilot key, in `~/.config/hearth/env`,
+   mode 0600, read by the user service through `EnvironmentFile=` and never
+   printed, never on a command line, never in a unit file. `hearth setup`
+   refuses to write anything while that file is group- or world-readable, and
+   names a leftover provider key as something to delete and revoke
+   (`apps/cli/src/setup.test.ts`).
+2. **The voice path reaches only the capability catalogue.** No `hearth lab`,
+   `hearth cec send`, `hearth stt` or shell verb is a tool; the files that
+   define tools spawn nothing (`apps/cli/src/voice-reach.test.ts`), and every
+   argument is validated against its schema and allowlist before an adapter is
+   called ([`intent-contract.md`](intent-contract.md)).
+3. **What is logged.** The recognised words at most — on the terminal, as
+   `🎤 …` lines — and never audio: recordings stay in `/tmp` on the box and the
+   replay tools do not upload them. `--quiet-transcripts` keeps the words out of
+   the log too; the trace then says that something was heard, whether it was for
+   us, and what came of it (`apps/cli/src/voice-loop.test.ts`).
+4. **Network down.** The local skills — volume, mute, the television's power
+   over CEC — act without ModelPilot; everything else is answered with the fact
+   that nothing is configured to answer it (`apps/cli/src/no-modelpilot.ts`),
+   and the ring shows the outcome. Measured in the room as V14 of
+   `VOICE_TEST_PLAN.md`; not yet filled in.
+5. **Least privilege.** The service is a user unit; the user is in `video` (CEC)
+   and `audio` (the microphone and the ring's SPI through `spidev`), and in no
+   other group for Hearth's sake. `hearth setup` reports the groups it finds.
 
 ## Non-goals
 

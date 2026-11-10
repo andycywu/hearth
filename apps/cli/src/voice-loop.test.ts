@@ -182,3 +182,24 @@ describe("the voice loop, with a scripted microphone", () => {
     expect(trace).toEqual([expect.stringMatching(/^hearth: listening stopped — arecord could not capture/)]);
   });
 });
+
+describe("--quiet-transcripts", () => {
+  it("logs that something was heard and whether it was for us, never the words", async () => {
+    const { voice, done } = scriptedMicrophone(["could you pass the salt", "Hearth, turn it down.", "hearth"]);
+    const trace: string[] = [];
+    const commands: string[] = [];
+    const loop = listenForever(voice, async (command) => { commands.push(command); }, {
+      wakeWord: "hearth", trace: (l) => trace.push(l), redactTranscripts: true,
+    });
+    await done;
+    await loop.stop();
+    expect(trace).toEqual([
+      "  🎤 (not for me) (words not logged)",
+      "  🎤 (words not logged)",
+      "  🎤 (words not logged)",
+    ]);
+    // The agent still gets the words; only the log does not.
+    expect(commands).toHaveLength(1);
+    expect(commands[0]).toMatch(/turn it down/);
+  });
+});

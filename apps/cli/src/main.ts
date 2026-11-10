@@ -343,6 +343,7 @@ async function main(): Promise<number> {
         addressed: local?.addressed ?? false,
         ...(local ? { onBareWake: () => { local!.arm(); } } : {}),
         trace: !opts.quiet && !opts.json ? (line) => stderr.write(line + "\n") : undefined,
+        redactTranscripts: opts.quietTranscripts,
       })
     : undefined;
   if (opts.voice && !spoken) {

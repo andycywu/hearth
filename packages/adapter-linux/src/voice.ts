@@ -119,15 +119,40 @@ export interface LinuxVoiceOptions {
 /** Text in, a WAV file's bytes out. */
 export type SpeechSynthesizer = (text: string) => Promise<Uint8Array>;
 
+export interface VoiceDetection {
+  /** A frame of audio was captured — or, when no probe was asked for, a capture card is at least listed. */
+  capture: boolean;
+  tts: boolean;
+  /** How `capture` was decided, in words a report can carry: what was recorded, or the kernel's reason it was not. */
+  captureDetail: string;
+}
+
+export interface DetectVoiceOptions {
+  /**
+   * Record one short frame from this ALSA device to prove the card can capture, not only that it is listed. Found
+   * necessary on 2026-11-10: a ReSpeaker whose codec had died at boot was still in `arecord -l`, and the report
+   * said `voice ✅ advertised` about a microphone that returned no audio. Absent: only the list is consulted.
+   */
+  probeDevice?: string;
+  /** Where the probe frame is written. Default `/tmp/hearth-probe.wav`. */
+  probePath?: string;
+  /** Injected in tests; defaults to reading the probe file from disk. */
+  readCapture?: (path: string) => Promise<Uint8Array>;
+}
+
+/** Long enough to prove the clock runs, short enough that `hearth report` does not feel it. */
+export const PROBE_SECONDS = 1;
+
 /**
  * What this box can actually do, asked rather than assumed.
  *
  * Both halves are separate questions — a Pi with a microphone HAT and no
  * `espeak-ng` can hear and not answer, and the report should say so rather than
- * reporting "voice" as one thing.
+ * reporting "voice" as one thing. And a listed card is not a working one: with
+ * `probeDevice` the microphone has to produce a frame before it counts.
  */
-export async function detectVoice(run: Runner): Promise<{ capture: boolean; tts: boolean }> {
-  const [capture, tts] = await Promise.all([
+export async function detectVoice(run: Runner, opts: DetectVoiceOptions = {}): Promise<VoiceDetection> {
+  const [listed, tts] = await Promise.all([
     run("arecord", ["-l"]).then(
       // `arecord -l` exits 0 and prints only its header when there is no capture
       // device at all, which is why this looks for a card rather than the exit
@@ -138,7 +163,25 @@ export async function detectVoice(run: Runner): Promise<{ capture: boolean; tts:
     ),
     run("espeak-ng", ["--version"]).then((r) => r.code === 0, () => false),
   ]);
-  return { capture, tts };
+  if (!listed) return { capture: false, tts, captureDetail: "no capture device is listed by `arecord -l`" };
+  if (!opts.probeDevice) return { capture: true, tts, captureDetail: "a capture card is listed (not probed)" };
+
+  const device = opts.probeDevice;
+  const path = opts.probePath ?? "/tmp/hearth-probe.wav";
+  const rec = await run("arecord", ["-D", device, "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", String(PROBE_SECONDS), path])
+    .catch((err: unknown) => ({ code: 127, stdout: "", stderr: err instanceof Error ? err.message : String(err) }));
+  if (rec.code !== 0) {
+    return {
+      capture: false, tts,
+      captureDetail: `a card is listed, but a ${PROBE_SECONDS} s capture from "${device}" failed: ${rec.stderr.trim() || `exit ${rec.code}`}`,
+    };
+  }
+  const bytes = await (opts.readCapture ?? defaultReadCapture)(path).catch(() => new Uint8Array());
+  // 44 bytes is a WAV header and nothing else — what a codec with no PCM clock leaves behind when arecord gives up.
+  if (bytes.length <= 44) {
+    return { capture: false, tts, captureDetail: `a card is listed, but a ${PROBE_SECONDS} s capture from "${device}" produced no audio (${bytes.length} bytes)` };
+  }
+  return { capture: true, tts, captureDetail: `${PROBE_SECONDS} s frame captured from "${device}" (${bytes.length} bytes)` };
 }
 
 export function createLinuxVoicePipeline(opts: LinuxVoiceOptions = {}): VoicePipeline {

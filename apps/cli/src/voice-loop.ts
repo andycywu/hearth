@@ -27,6 +27,8 @@ export interface ListenOptions {
   onBareWake?: (() => void) | undefined;
   /** One line per thing heard, for the terminal; omitted in --quiet / --json. */
   trace?: ((line: string) => void) | undefined;
+  /** `--quiet-transcripts`: the trace says that something was heard and whether it was for us, never the words. */
+  redactTranscripts?: boolean | undefined;
 }
 
 /**
@@ -106,14 +108,17 @@ export function listenForever(
     if (!isFinal || !text.trim()) return;
     const match = opts.addressed ? addressedTo(text, wakeWord, wakeAliases) : matchWake(text, wakeWord, wakeAliases);
     const heard = match?.command;
+    // What the terminal sees. Recordings never leave the box; with --quiet-transcripts the words do not reach the
+    // log either, so a journal on a shared machine holds outcomes and nothing anyone said.
+    const shown = opts.redactTranscripts ? "(words not logged)" : text;
     if (heard === undefined) {
       // Heard, transcribed, dropped: the room was talking, not to us.
-      trace?.(`  🎤 (not for me) ${text}`);
+      trace?.(`  🎤 (not for me) ${shown}`);
       return;
     }
-    trace?.(match && typeof match.via === "object"
+    trace?.(match && typeof match.via === "object" && !opts.redactTranscripts
       ? `  🎤 ${text}   (taken as "${wakeWord}": heard "${match.via.alias}")`
-      : `  🎤 ${text}`);
+      : `  🎤 ${shown}`);
     if (!heard) {
       // The word alone. Acknowledge, so saying it and waiting is not silence.
       busy = Promise.resolve(voice.speak("Yes?")).catch(() => {}).then(() => opts.onBareWake?.());

@@ -54,7 +54,12 @@ export function summarizeOutcome(outcome: PlanOutcome): string {
 /** One line per step, for `?diag`, logs and the plan view. */
 export function outcomeLines(outcome: PlanOutcome): string[] {
   return outcome.outcomes.map((o) =>
-    `${o.step.action.capabilityId}${args(o)} — ${o.status}${o.detail ? ` (${o.detail})` : ""}`);
+    `${o.step.action.capabilityId}${args(o)} — ${o.status}${o.detail ? ` (${o.detail})` : ""}${evidence(o)}`);
+}
+
+/** ` · wanted tv.volume = 13 ±8 · read 13` — what the verdict rests on, when a read-back was involved. */
+function evidence(o: StepOutcome): string {
+  return o.expected === undefined ? "" : ` · wanted ${o.expected} · read ${o.actual ?? "unknown"}`;
 }
 
 /**

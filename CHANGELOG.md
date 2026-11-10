@@ -27,6 +27,39 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The microphone has to record a frame before it counts.** `detectVoice` takes a `probeDevice` and captures one
+  second from it (`arecord -D default -f S16_LE -r 16000 -c 1 -d 1`); a card that is listed and returns no audio is
+  reported with the kernel's words — `a card is listed, but a 1 s capture from "default" failed: arecord: pcm_read:2221:
+  read error: Input/output error` — in `hearth report`'s `voice.engines` row, in `hearth setup`'s Voice finding
+  (`✗`, with "reseat the HAT" as the fix), and in the Linux platform's own capability probe. What was learned: on
+  2026-11-10 the ReSpeaker's codec died at boot, `arecord -l` still listed it, and every probe in the repository said
+  the box could hear. A listing is a claim; a frame is evidence. The runner now also says when it killed a command at
+  its bound (`timed out after 5000 ms and was killed`), which is how the hung capture from `default` becomes a
+  reason rather than `exit 127`. Backlog HEA-P0-01, the probe half.
+- **Every read-back carries what it wanted and what it read.** A step outcome now has `expected` (`tv.volume = 13 ±8`)
+  and `actual` (`13`, or `unknown`), the step line prints them (`… — verified · wanted tv.volume = 13 ±8 · read 13`),
+  and a failed read-back says `read back tv.volume = 40, wanted tv.volume = 13 ±8` in the spoken summary. A read that
+  does not come back within `verifyTimeoutMs` (default 8 s, `AgentOptions.verifyTimeoutMs`) ends the step
+  `unverified: the read-back timed out`, never `failed` — nothing was read to disagree with — and a device that cannot
+  be read at all is `unverified` with `actual: unknown` and the reason, which is a different fact from "read, and it
+  did not match": one sends someone to the cable, the other to the command. Backlog HEA-P0-06, the first half; the
+  ask-back on a `failed` state change is still open.
+- **`docs/intent-contract.md`** — the one page listing every device action a sentence may cause, with its tool, its
+  arguments and allowlist, its risk level and the read that verifies it, plus the local skills and their triggers and
+  what is out of scope on purpose. `packages/core/src/capabilities/intent-contract.test.ts` pins the page to the
+  catalogue (ids, tools, every enumerated value, risk levels, every skill trigger), and
+  `apps/cli/src/voice-reach.test.ts` pins that only `room.ts` and `ring-brightness.ts` define tools, that neither
+  spawns a process, that the shell verbs (`hearth lab`, `hearth cec`) define none, and that a room with a CEC bus
+  offers nothing the page does not list — which is how the page learned about `cec_power_status_<device>`, a read the
+  CEC transport adds that core does not know. Backlog HEA-P0-04, done; `policy-and-safety.md` links it.
+- **`hearth setup` refuses an env file other users can read.** `~/.config/hearth/env` at anything but owner-only
+  (`0600`) is a `✗ Keys` finding and setup writes nothing — no config, no unit — until it is `chmod 600`. Setup is the
+  step that tells the service to read that file, so writing a unit against a readable key would be setup doing the
+  leaking. `--quiet-transcripts` keeps the recognised words out of the terminal and the journal: the trace says that
+  something was heard, whether it was for us, and what came of it. `policy-and-safety.md` gains the section that
+  states what a sentence can reach and what the box holds, each line naming the test that keeps it true. Backlog
+  HEA-P0-07, items 1–3 and 5 tested; the network-down run (V14) is still the room's to do. 1344 tests.
+
 - **A backlog for a verified household and TV device agent, written from what the code and the reports actually
   show (`docs/BACKLOG.md`).** Planning only — nothing was run on the Pi or sent to a television for it. Reading the
   repository against the October–November direction found the shape of the gap: the local half (wake word, VAD, silence

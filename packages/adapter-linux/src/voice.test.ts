@@ -30,7 +30,7 @@ describe("detectVoice", () => {
     // capture device at all. Believing the exit code reported a microphone on a
     // Raspberry Pi that had none — twice, because the first check was mine.
     const empty = fakeRunner({ arecord: { stdout: "**** List of CAPTURE Hardware Devices ****\n" } });
-    expect(await detectVoice(empty)).toEqual({ capture: false, tts: true });
+    expect(await detectVoice(empty)).toMatchObject({ capture: false, tts: true, captureDetail: "no capture device is listed by `arecord -l`" });
 
     const real = fakeRunner({
       arecord: {
@@ -38,7 +38,54 @@ describe("detectVoice", () => {
           + "card 1: seeed4micvoicec [seeed-4mic-voicecard], device 0: bcm2835-i2s-ac10x-codec0\n",
       },
     });
-    expect(await detectVoice(real)).toEqual({ capture: true, tts: true });
+    expect(await detectVoice(real)).toMatchObject({ capture: true, tts: true, captureDetail: "a capture card is listed (not probed)" });
+  });
+
+  describe("with a probe device", () => {
+    // Recorded on the Pi 3B, 2026-11-10. The listing is the same on a live and a dead HAT; only the capture differs.
+    const LISTING = "**** List of CAPTURE Hardware Devices ****\ncard 1: seeed4micvoicec [seeed-4mic-voicecard], device 0: bcm2835-i2s-ac10x-codec0 ac10x-codec0-0 []\n";
+    const RECORDING = "Recording WAVE '/tmp/hearth-probe.wav' : Signed 16 bit Little Endian, Rate 16000 Hz, Mono\n";
+    const frame = async () => new Uint8Array(44 + 16_000 * 2);
+    /** `arecord -l` lists; `arecord -D …` captures (or does not). */
+    const arecord = (capture: { code?: number; stderr?: string }) => {
+      const calls: string[][] = [];
+      const run: Runner = async (cmd, args) => {
+        calls.push([cmd, ...args]);
+        if (cmd === "espeak-ng") return { code: 0, stdout: "", stderr: "" };
+        if (args[0] === "-l") return { code: 0, stdout: LISTING, stderr: "" };
+        return { code: capture.code ?? 0, stdout: "", stderr: capture.stderr ?? RECORDING };
+      };
+      return { run, calls };
+    };
+
+    it("counts the microphone only once it has produced a frame", async () => {
+      const { run, calls } = arecord({});
+      const found = await detectVoice(run, { probeDevice: "default", readCapture: frame });
+      expect(found).toMatchObject({ capture: true, captureDetail: '1 s frame captured from "default" (32044 bytes)' });
+      // One second, mono, 16 kHz, to a file: the probe is the pipeline's own capture in miniature.
+      expect(calls).toContainEqual(["arecord", "-D", "default", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "1", "/tmp/hearth-probe.wav"]);
+    });
+
+    it("reports a listed card that returns an I/O error as unable to capture, with the kernel's words", async () => {
+      // The dead codec of 2026-11-10 at its native format: listed, and `arecord` could not read from it.
+      const { run } = arecord({ code: 1, stderr: "arecord: pcm_read:2221: read error: Input/output error\n" });
+      const found = await detectVoice(run, { probeDevice: "plughw:1,0", readCapture: frame });
+      expect(found.capture).toBe(false);
+      expect(found.captureDetail).toBe('a card is listed, but a 1 s capture from "plughw:1,0" failed: arecord: pcm_read:2221: read error: Input/output error');
+    });
+
+    it("reports a capture that hung and was killed as unable to capture, not as a missing tool", async () => {
+      // From `default` the same dead codec made arecord hang; the runner kills it at its bound and now says so.
+      const { run } = arecord({ code: 127, stderr: "timed out after 5000 ms and was killed" });
+      const found = await detectVoice(run, { probeDevice: "default", readCapture: frame });
+      expect(found).toMatchObject({ capture: false, captureDetail: 'a card is listed, but a 1 s capture from "default" failed: timed out after 5000 ms and was killed' });
+    });
+
+    it("does not count a WAV header with nothing behind it", async () => {
+      const { run } = arecord({});
+      const found = await detectVoice(run, { probeDevice: "default", readCapture: async () => new Uint8Array(44) });
+      expect(found).toMatchObject({ capture: false, captureDetail: 'a card is listed, but a 1 s capture from "default" produced no audio (44 bytes)' });
+    });
   });
 
   it("answers the two halves separately", async () => {
@@ -47,7 +94,7 @@ describe("detectVoice", () => {
       arecord: { stdout: "card 1: seeed4micvoicec [seeed-4mic-voicecard]\n" },
       "espeak-ng": { code: 127, stderr: "not found" },
     });
-    expect(await detectVoice(mute)).toEqual({ capture: true, tts: false });
+    expect(await detectVoice(mute)).toMatchObject({ capture: true, tts: false });
   });
 });
 

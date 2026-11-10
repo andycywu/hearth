@@ -88,6 +88,8 @@ export interface AgentOptions {
    * ask should not take the screen away from whoever is watching.
    */
   unattended?: boolean;
+  /** How long a plan step's read-back may take before it is `unverified: timed out`. Default 8 s (`DEFAULT_VERIFY_TIMEOUT_MS`). */
+  verifyTimeoutMs?: number;
   /**
    * Allow a non-deterministic planner at all.
    *
@@ -424,6 +426,7 @@ export class Agent {
       ...(this.opts.unattended && !this.opts.confirm ? { confirm: () => true } : {}),
       onStep: (outcome) => this.events.emit("plan:step", { outcome }),
       onPolicy: (entry) => this.events.emit("policy:decision", { entry }),
+      ...(this.opts.verifyTimeoutMs !== undefined ? { verifyTimeoutMs: this.opts.verifyTimeoutMs } : {}),
     });
 
     const outcome = await executor.run(plan, runOpts.signal);

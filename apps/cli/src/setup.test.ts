@@ -15,6 +15,8 @@ import { configAsEnv, loadConfig } from "./config.js";
  */
 const ok = (stdout = ""): RunResult => ({ code: 0, stdout, stderr: "" });
 const missing: RunResult = { code: 127, stdout: "", stderr: "command not found" };
+/** The microphone probe's frame — one second of silence, so no test reads /tmp. */
+const probeOk = { readCapture: async () => new Uint8Array(44 + 16_000 * 2) };
 
 const PI_FILES: Record<string, string> = {
   "/proc/device-tree/model": "Raspberry Pi 3 Model B Rev 1.2\0",
@@ -30,12 +32,20 @@ const piRunner: Runner = async (cmd, args) => {
       // `-S` / topology: a TV at 0.0.0.0 and nothing else, as on 2026-10-05.
       return ok("Driver Info:\n\tPhysical Address : 3.0.0.0\n\n\tTopology:\n\n\t    0.0.0.0: TV\n");
     case "id": return ok("andycywu adm video audio\n");
-    case "arecord": return ok("**** List of CAPTURE Hardware Devices ****\ncard 1: seeed4micvoicec [seeed-4mic-voicecard], device 0\n");
+    case "arecord":
+      return args[0] === "-l"
+        ? ok("**** List of CAPTURE Hardware Devices ****\ncard 1: seeed4micvoicec [seeed-4mic-voicecard], device 0\n")
+        : { code: 0, stdout: "", stderr: "Recording WAVE '/tmp/hearth-probe.wav' : Signed 16 bit Little Endian, Rate 16000 Hz, Mono\n" };
     case "espeak-ng": return ok("eSpeak NG text-to-speech: 1.52\n");
     default: return missing;
   }
 };
 const bareRunner: Runner = async () => missing;
+/** The Pi of 2026-11-10 before the HAT was reseated: the card listed, the codec dead, every capture an I/O error. */
+const deadMicRunner: Runner = async (cmd, args) =>
+  cmd === "arecord" && args[0] !== "-l"
+    ? { code: 1, stdout: "", stderr: "arecord: pcm_read:2221: read error: Input/output error\n" }
+    : piRunner(cmd, args);
 
 async function io() {
   const out: string[] = []; const err: string[] = [];
@@ -58,7 +68,7 @@ describe("hearth setup", () => {
     const p = await paths();
     const opts = parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--modelpilot", "official"]);
     const code = await runSetup(opts, sink, {
-      ...p, run: piRunner, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI_FILES[f] ?? "",
+      ...p, ...probeOk, run: piRunner, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI_FILES[f] ?? "",
       exists: async (f) => f === "/dev/cec0" || f === "/dev/spidev0.1",
       nodeVersion: "v26.8.2", nodePath: "/home/andycywu/.local/node/bin/node", cliPath: "/home/andycywu/hearth/apps/cli/dist/main.js",
     });
@@ -89,7 +99,7 @@ describe("hearth setup", () => {
     const { out, sink } = await io();
     const p = await paths();
     const deps = {
-      ...p, run: piRunner, readFile: async (f: string) => PI_FILES[f] ?? "",
+      ...p, ...probeOk, run: piRunner, readFile: async (f: string) => PI_FILES[f] ?? "",
       exists: async (f: string) => f === "/dev/cec0",
       nodeVersion: "v26.8.2", nodePath: "/n/node", cliPath: "/h/main.js",
     };
@@ -122,7 +132,7 @@ describe("hearth setup", () => {
     const p = await paths();
     const opts = parseArgs(["--platform", "linux", "setup", "--asr", "local"], {});
     const code = await runSetup(opts, sink, {
-      ...p, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "",
+      ...p, ...probeOk, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "",
       exists: async (f) => f === "/dev/cec0" || f === "/dev/spidev0.1",
       nodeVersion: "v26.8.2", nodePath: "/home/pi/.local/node/bin/node", cliPath: "/home/pi/hearth/apps/cli/dist/main.js",
       env: { HEARTH_STT_MODEL_PATH: "/home/pi/stt/model", HEARTH_STT_RUNTIME_PATH: "/home/pi/stt/release", MODELPILOT_OFFICIAL_API_KEY: "mp-must-not-be-copied" },
@@ -144,7 +154,7 @@ describe("hearth setup", () => {
     const p = await paths();
     const opts = parseArgs(["--platform", "linux", "setup", "--asr", "local"], {});
     await runSetup(opts, sink, {
-      ...p, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "", exists: async () => false,
+      ...p, ...probeOk, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "", exists: async () => false,
       nodeVersion: "v26.8.2", env: {},
     });
     expect(out.join("")).toMatch(/no speech model is configured/);
@@ -157,7 +167,7 @@ describe("hearth setup", () => {
     const { out, sink } = await io();
     const p = await paths();
     const code = await runSetup(parseArgs(["--platform", "linux", "setup"]), sink, {
-      ...p, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "", exists: async (f) => f === "/dev/cec0",
+      ...p, ...probeOk, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "", exists: async (f) => f === "/dev/cec0",
       nodeVersion: "v26.8.2",
     });
     expect(code).toBe(0);
@@ -175,7 +185,7 @@ describe("hearth setup", () => {
     const { out, sink } = await io();
     const p = await paths();
     const code = await runSetup(parseArgs(["--platform", "linux", "setup"]), sink, {
-      ...p, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0",
+      ...p, ...probeOk, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0",
     });
     expect(code).toBe(0);
     const page = out.join("");
@@ -190,12 +200,12 @@ describe("hearth setup", () => {
 
     let { out, sink } = await io();
     await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink,
-      { ...p, run: run({}), readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0" });
+      { ...p, ...probeOk, run: run({}), readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0" });
     expect(out.join("")).toMatch(/\/dev\/cec0 does not exist[\s\S]*dtoverlay=vc4-kms-v3d/);
 
     ({ out, sink } = await io());
     await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink, {
-      ...p, run: run({ id: ok("andycywu adm audio\n"), "cec-ctl": missing }), readFile: async () => "",
+      ...p, ...probeOk, run: run({ id: ok("andycywu adm audio\n"), "cec-ctl": missing }), readFile: async () => "",
       exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.0.0",
     });
     expect(out.join("")).toContain("cec-ctl is not installed");
@@ -207,7 +217,7 @@ describe("hearth setup", () => {
       return piRunner(cmd, args);
     };
     await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink,
-      { ...p, run: noVideo, readFile: async () => "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.0.0" });
+      { ...p, ...probeOk, run: noVideo, readFile: async () => "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.0.0" });
     expect(out.join("")).toMatch(/not in the video group[\s\S]*usermod -aG video/);
   });
 
@@ -215,7 +225,7 @@ describe("hearth setup", () => {
     const { out, sink } = await io();
     const p = await paths();
     const code = await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink,
-      { ...p, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v22.22.0" });
+      { ...p, ...probeOk, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v22.22.0" });
     expect(code).toBe(1);
     expect(out.join("")).toMatch(/✗ Node .*v22\.22\.0[\s\S]*Node 26 or newer/);
   });
@@ -224,7 +234,7 @@ describe("hearth setup", () => {
     const { out, sink } = await io();
     const p = await paths();
     await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink,
-      { ...p, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0" });
+      { ...p, ...probeOk, run: bareRunner, readFile: async () => "", exists: async () => false, nodeVersion: "v26.0.0" });
     expect(out.join("")).toContain("nothing written: --no-save");
     expect(await loadConfig(p.configPath)).toEqual({});
   });
@@ -271,7 +281,7 @@ describe("a hosted transcriber", () => {
     const p = await paths();
     let { out, sink } = await io();
     await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), sink,
-      { ...p, run: piRun, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2" });
+      { ...p, ...probeOk, run: piRun, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2" });
     expect(out.join("")).toMatch(/~ Voice .*recognition through ModelPilot official, but no key[\s\S]*MODELPILOT_OFFICIAL_API_KEY/);
     // No key → it will not listen → no service, and the env file is a template that names only ModelPilot's keys.
     expect((await loadConfig(p.configPath)).voice).toBe(false);
@@ -283,7 +293,7 @@ describe("a hosted transcriber", () => {
     const p2 = await paths();
     ({ out, sink } = await io());
     await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--tts", "modelpilot"]), sink,
-      { ...p2, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+      { ...p2, ...probeOk, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     const page = out.join("");
     expect(page).toMatch(/✓ Voice .*recognition through ModelPilot official \(hosted — only what follows the wake word is sent\)/);
     const config = await loadConfig(p2.configPath);
@@ -300,7 +310,7 @@ describe("a hosted transcriber", () => {
     ({ out, sink } = await io());
     const envFile = join(dirname(p3.configPath), "env");
     await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), sink,
-      { ...p3, run: piRun, readFile: async (f) => f === envFile ? "TV_AGENT_API_KEY=sk-old\nMODELPILOT_OFFICIAL_API_KEY=mp-ok\n" : PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0" || f === envFile, nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+      { ...p3, ...probeOk, run: piRun, readFile: async (f) => f === envFile ? "TV_AGENT_API_KEY=sk-old\nMODELPILOT_OFFICIAL_API_KEY=mp-ok\n" : PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0" || f === envFile, nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     expect(out.join("")).toMatch(/~ Keys .*still holds TV_AGENT_API_KEY[\s\S]*revoke/);
     expect(out.join("")).not.toContain("sk-old");
     expect((await loadConfig(p3.configPath)).voice).toBe(true);
@@ -313,14 +323,14 @@ describe("a hosted transcriber", () => {
     const { sink } = await io();
     const files: Record<string, string> = { ...PI };
     await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), (await io()).sink,
-      { ...p, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => files[f] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+      { ...p, ...probeOk, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => files[f] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     expect((await loadConfig(p.configPath)).voice).toBe(true);
 
     // Plain shell now: no key in the environment, but the file beside the config has it.
     const envFile = join(dirname(p.configPath), "env");
     const readWithFile = async (f: string) => f === envFile ? "MODELPILOT_OFFICIAL_API_KEY=mp-test\n" : files[f] ?? "";
     const again = parseArgs(["--platform", "linux", "setup", "--modelpilot", "official"], configAsEnv(await loadConfig(p.configPath)));
-    await runSetup(again, sink, { ...p, run: piRun, env: {}, readFile: readWithFile, exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+    await runSetup(again, sink, { ...p, ...probeOk, run: piRun, env: {}, readFile: readWithFile, exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     expect(await loadConfig(p.configPath)).toMatchObject({ voice: true, modelpilot: "official", asrBaseUrl: "modelpilot" });
   });
 });
@@ -339,7 +349,7 @@ describe("the wake-word detector in setup", () => {
   };
   const MODEL = "/home/pi/kws/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20";
   const deps = (p: { configPath: string; unitPath: string }, over: Record<string, unknown> = {}) => ({
-    ...p, run: piRun, readFile: async (f: string) => PI[f as keyof typeof PI] ?? "",
+    ...p, ...probeOk, run: piRun, readFile: async (f: string) => PI[f as keyof typeof PI] ?? "",
     exists: async (f: string) => f === "/dev/cec0" || f === MODEL || f.endsWith("hearth_kws.py"),
     nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c", ...over,
   });
@@ -398,5 +408,50 @@ describe("the wake-word detector in setup", () => {
     );
     expect(await loadConfig(q.configPath)).toMatchObject({ wakeWord: "hearth,爐火精靈", wakeDetector: "kws" });
     expect(b.out.join("")).toContain("hearth,爐火精靈");
+  });
+});
+
+describe("hearth setup and a microphone that is listed but dead", () => {
+  it("records a frame to count the microphone, and names the kernel's reason when it cannot", async () => {
+    // Found 2026-11-10: the ReSpeaker's codec died at boot, `arecord -l` still listed it, and setup said ✓ Voice.
+    const { out, sink } = await io();
+    const p = await paths();
+    const code = await runSetup(parseArgs(["--platform", "linux", "setup", "--no-save"]), sink, {
+      ...p, ...probeOk, run: deadMicRunner, readFile: async (f) => PI_FILES[f] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2",
+    });
+    expect(code).toBe(0);
+    const page = out.join("");
+    expect(page).toMatch(/✗ Voice\s+can speak \(espeak-ng\); a card is listed, but a 1 s capture from "default" failed: arecord: pcm_read:2221: read error: Input\/output error/);
+    expect(page).toContain("reseat the HAT");
+  });
+});
+
+describe("hearth setup and the env file's mode", () => {
+  it("refuses to write anything while ~/.config/hearth/env is readable by other users", async () => {
+    const { out, sink } = await io();
+    const p = await paths();
+    const envFile = join(dirname(p.configPath), "env");
+    const code = await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), sink, {
+      ...p, ...probeOk, run: piRunner, readFile: async (f) => f === envFile ? "MODELPILOT_OFFICIAL_API_KEY=mp-ok\n" : PI_FILES[f] ?? "",
+      exists: async (f) => f === "/dev/cec0" || f === envFile, fileMode: async (f) => (f === envFile ? 0o644 : undefined),
+      nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c",
+    });
+    expect(code).toBe(1);
+    const page = out.join("");
+    expect(page).toMatch(/✗ Keys\s+.*env is mode 0644 — other users on this box can read the key/);
+    expect(page).toContain("Nothing written");
+    await expect(readFile(p.configPath, "utf8")).rejects.toThrow();
+  });
+
+  it("is content with 0600", async () => {
+    const { out, sink } = await io();
+    const p = await paths();
+    const envFile = join(dirname(p.configPath), "env");
+    const code = await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--no-save"]), sink, {
+      ...p, ...probeOk, run: piRunner, readFile: async (f) => f === envFile ? "MODELPILOT_OFFICIAL_API_KEY=mp-ok\n" : PI_FILES[f] ?? "",
+      exists: async (f) => f === "/dev/cec0" || f === envFile, fileMode: async () => 0o600, nodeVersion: "v26.8.2",
+    });
+    expect(code).toBe(0);
+    expect(out.join("")).not.toMatch(/✗ Keys/);
   });
 });

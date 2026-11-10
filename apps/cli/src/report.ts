@@ -33,13 +33,20 @@ export interface ReportResult {
   markdown: string;
 }
 
-/** `arecord (capture), espeak-ng (TTS)` — or nothing, which is also an answer. */
-async function linuxSpeechEngines(): Promise<string[]> {
-  const found = await detectVoice(systemRunner());
+/**
+ * `arecord (capture: 1 s frame captured from "default" (32044 bytes)), espeak-ng (TTS)` — or nothing, which is also
+ * an answer. The microphone has to record a frame to be listed as capturing; a card that is listed and cannot is
+ * reported with the reason, because that is the defect a report exists to show (found 2026-11-10, a dead codec).
+ */
+export async function linuxSpeechEngines(
+  run = systemRunner(),
+  probe: Parameters<typeof detectVoice>[1] = { probeDevice: "default" },
+): Promise<string[]> {
+  const found = await detectVoice(run, probe);
   return [
-    ...(found.capture ? ["arecord (capture)"] : []),
-    ...(found.tts ? ["espeak-ng (TTS)"] : []),
-  ];
+    found.capture ? `arecord (capture: ${found.captureDetail})` : found.captureDetail.startsWith("no capture") ? undefined : `arecord (cannot capture: ${found.captureDetail})`,
+    found.tts ? "espeak-ng (TTS)" : undefined,
+  ].filter((s): s is string => s !== undefined);
 }
 
 export async function runReport(

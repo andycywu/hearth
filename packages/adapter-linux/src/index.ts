@@ -137,7 +137,8 @@ export function createLinuxAdapter(opts: LinuxAdapterOptions = {}): PlatformProv
       // Asked, not assumed: a box with a microphone HAT and no espeak-ng can
       // hear and not answer, and one with neither must not advertise voice.
       if (opts.voice) {
-        const heard = await detectVoice(opts.voice.run ?? run);
+        // A frame, not a listing: the capability is "can hear", and a dead codec is listed like a live one.
+        const heard = await detectVoice(opts.voice.run ?? run, { probeDevice: opts.voice.device ?? "default" });
         device.capabilities.voice = heard.capture || heard.tts;
       }
     },
@@ -164,7 +165,8 @@ export {
   type Rgb, type RingState, type StatusRing, type StatusRingOptions, type RingScheduler,
 } from "./leds.js";
 export {
-  createLinuxVoicePipeline, createOpenAiTranscriber, createOpenAiSpeechSynthesizer, detectVoice, rmsOfWav,
+  createLinuxVoicePipeline, createOpenAiTranscriber, createOpenAiSpeechSynthesizer, detectVoice, rmsOfWav, PROBE_SECONDS,
+  type VoiceDetection, type DetectVoiceOptions,
   type Transcriber, type CaptureFormat, type SpeechListener, type LinuxVoiceOptions, type OpenAiTranscriberOptions,
   type OpenAiSpeechOptions, type SpeechSynthesizer, type TranscriptResult,
 } from "./voice.js";

@@ -32,7 +32,14 @@ export function systemRunner(timeoutMs = TIMEOUT_MS): Runner {
         const code = err && typeof (err as { code?: unknown }).code === "number"
           ? (err as { code: number }).code
           : err ? 127 : 0;
-        resolve({ code, stdout: stdout ?? "", stderr: stderr ?? String(err?.message ?? "") });
+        // A command that ran past the bound was killed, and left no stderr to say so. Naming it here is what turns
+        // "arecord exit 127" into "arecord hung" in a report — the difference between a missing tool and a dead codec.
+        const killed = Boolean(err && (err as { killed?: boolean }).killed);
+        const said = stderr ?? "";
+        resolve({
+          code, stdout: stdout ?? "",
+          stderr: killed ? `${said}${said && !said.endsWith("\n") ? "\n" : ""}timed out after ${timeoutMs} ms and was killed` : (said || String(err?.message ?? "")),
+        });
       });
     });
 }
