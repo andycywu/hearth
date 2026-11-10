@@ -14,9 +14,7 @@ import { createInterface as createPromptInterface } from "node:readline/promises
 import { stdin, stdout, stderr, argv, env, exit } from "node:process";
 import { Agent } from "@hearthkit/core";
 import { createWebAdapter } from "@hearthkit/adapter-web";
-import {
-  createOpenAiCompatibleClient, createScriptedClient,
-} from "@hearthkit/llm-connectors";
+import { createNoModelPilotClient } from "./no-modelpilot.js";
 import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { StatusRing } from "@hearthkit/adapter-linux";
 import { parseArgs, HELP, type CliOptions } from "./args.js";
@@ -114,8 +112,8 @@ async function main(): Promise<number> {
   // `--asr local`: recognition on this box. Built before the platform so a missing
   // model is the first thing said, not the thing found after the agent is up.
   // Where speech is recognised and spoken when not on this box (speech-service.ts): `--asr` / `--tts` modelpilot or a URL.
-  const asrService = opts.voice ? resolveSpeechService({ value: opts.asrBaseUrl, target: opts.modelpilot, apiKey: opts.apiKey, model: opts.asrModel }, settings) : undefined;
-  const ttsService = opts.voice ? resolveSpeechService({ value: opts.ttsService, target: opts.modelpilot, apiKey: opts.apiKey }, settings) : undefined;
+  const asrService = opts.voice ? resolveSpeechService({ value: opts.asrBaseUrl, target: opts.modelpilot, model: opts.asrModel }, settings) : undefined;
+  const ttsService = opts.voice ? resolveSpeechService({ value: opts.ttsService, target: opts.modelpilot }, settings) : undefined;
   for (const [flag, s] of [["--asr", asrService], ["--tts", ttsService]] as const) {
     if (s && "error" in s) { stderr.write(`hearth: ${flag}: ${s.error}
 `); return 2; }
@@ -152,7 +150,7 @@ async function main(): Promise<number> {
       if (transcriber) {
         recogniser = transcriber;
       } else if (!opts.asrBaseUrl) {
-        throw new Error("--wake-detector kws hears the wake word; something still has to recognise what follows. Give --asr local, --asr openai or --asr <url>");
+        throw new Error("--wake-detector kws hears the wake word; something still has to recognise what follows. Give --asr modelpilot or --asr local");
       }
       local = await createLocalListener({ ...settings }, { err: (t) => { stderr.write(t); } }, {
         quiet: opts.quiet || opts.json, ring, recogniser, ...(kws?.ok ? { kws: kws.settings } : {}),
@@ -207,8 +205,8 @@ async function main(): Promise<number> {
   }
 
   // ModelPilot, if a key was provisioned: a planner for goals the local one cannot close, and the router for conversation.
+  // It is the only model this box talks to; without it the local skills still act and a question is answered with that fact.
   const modelPilot = await connectModelPilot({ ...settings }, platform.storage, {   // opts.modelpilot: flag > env > config
-    explicitLlm: Boolean(opts.baseUrl),
     ...(opts.modelpilot ? { target: opts.modelpilot } : {}),
     compare: opts.compare,
     log: opts.quiet || opts.json ? undefined : (record) => { stderr.write(`  ☁ modelpilot ${JSON.stringify(record)}\n`); },
@@ -226,15 +224,9 @@ async function main(): Promise<number> {
     devices: room.devices,
     ...(room.capabilities.length ? { capabilities: room.capabilities } : {}),
     ...(room.tools.length || ring ? { tools: [...room.tools, ...(ring ? ringBrightnessTools(ring) : [])] } : {}),
-    llm: opts.baseUrl
-      ? createOpenAiCompatibleClient({
-          baseUrl: opts.baseUrl,
-          model: opts.model,
-          ...(opts.apiKey ? { apiKey: opts.apiKey } : {}),
-        })
-      : modelPilot?.chat
-        ? routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice })
-        : createScriptedClient(),
+    llm: modelPilot?.chat
+      ? routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice })
+      : createNoModelPilotClient(),
     ...(modelPilot ? { planner: modelPilot.wiring.factory, llmPlanning: true } : {}),
     confirm: confirmer(opts),
   });

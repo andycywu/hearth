@@ -56,9 +56,9 @@ describe("hearth setup", () => {
   it("describes the Pi the way the first report found it, and writes a config that makes flags unnecessary", async () => {
     const { out, sink } = await io();
     const p = await paths();
-    const opts = parseArgs(["--platform", "linux", "setup", "--asr", "http://192.168.1.104:9000/v1"]);
+    const opts = parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--modelpilot", "official"]);
     const code = await runSetup(opts, sink, {
-      ...p, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "",
+      ...p, run: piRunner, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI_FILES[f] ?? "",
       exists: async (f) => f === "/dev/cec0" || f === "/dev/spidev0.1",
       nodeVersion: "v26.8.2", nodePath: "/home/andycywu/.local/node/bin/node", cliPath: "/home/andycywu/hearth/apps/cli/dist/main.js",
     });
@@ -67,18 +67,18 @@ describe("hearth setup", () => {
     expect(page).toContain("This box: Raspberry Pi 3 Model B Rev 1.2 · Debian GNU/Linux 13 (trixie)");
     expect(page).toMatch(/✓ Volume & mute\s+through wireplumber/);
     expect(page).toMatch(/✓ HDMI-CEC\s+\/dev\/cec0 answers/);
-    expect(page).toMatch(/✓ Voice\s+microphone \(arecord\) and speech \(espeak-ng\); transcription at http/);
+    expect(page).toMatch(/✓ Voice\s+microphone \(arecord\) and speech \(espeak-ng\); recognition through ModelPilot official/);
     expect(page).toMatch(/✓ Status ring/);
     expect(page).toContain("listen on the microphone");
 
     const config = await loadConfig(p.configPath);
     expect(config).toMatchObject({
-      platform: "linux", cec: "/dev/cec0", voice: true, leds: true, asrBaseUrl: "http://192.168.1.104:9000/v1",
+      platform: "linux", cec: "/dev/cec0", voice: true, leds: true, asrBaseUrl: "modelpilot", modelpilot: "official",
     });
     // The whole point: the config, read back as environment, makes the next
     // plain `hearth "mute"` drive this box with voice and the ring on.
     const next = parseArgs(["mute"], configAsEnv(config));
-    expect(next).toMatchObject({ platform: "linux", voice: true, leds: true, cec: "/dev/cec0", asrBaseUrl: "http://192.168.1.104:9000/v1" });
+    expect(next).toMatchObject({ platform: "linux", voice: true, leds: true, cec: "/dev/cec0", asrBaseUrl: "modelpilot", modelpilot: "official" });
     expect(next.warnings).toEqual([]);
 
     const unit = await readFile(p.unitPath, "utf8");
@@ -125,7 +125,7 @@ describe("hearth setup", () => {
       ...p, run: piRunner, readFile: async (f) => PI_FILES[f] ?? "",
       exists: async (f) => f === "/dev/cec0" || f === "/dev/spidev0.1",
       nodeVersion: "v26.8.2", nodePath: "/home/pi/.local/node/bin/node", cliPath: "/home/pi/hearth/apps/cli/dist/main.js",
-      env: { HEARTH_STT_MODEL_PATH: "/home/pi/stt/model", HEARTH_STT_RUNTIME_PATH: "/home/pi/stt/release", TV_AGENT_API_KEY: "sk-must-not-be-copied" },
+      env: { HEARTH_STT_MODEL_PATH: "/home/pi/stt/model", HEARTH_STT_RUNTIME_PATH: "/home/pi/stt/release", MODELPILOT_OFFICIAL_API_KEY: "mp-must-not-be-copied" },
     });
     expect(code).toBe(0);
     expect(out.join("")).toMatch(/✓ Voice\s+microphone \(arecord\) and speech \(espeak-ng\); recognition on this box/);
@@ -165,7 +165,7 @@ describe("hearth setup", () => {
     // Microphone and espeak-ng are there; what is missing is something that
     // turns speech into text, and the page says which flag fixes it.
     expect(page).toMatch(/~ Voice .*nothing turns speech into text/);
-    expect(page).toMatch(/--asr http:\/\/<host>:<port>\/v1/);
+    expect(page).toMatch(/--asr modelpilot/);
     expect(page).toContain("No boot service yet");
     expect((await loadConfig(p.configPath)).voice).toBe(false);
     await expect(readFile(p.unitPath, "utf8")).rejects.toThrow();
@@ -267,29 +267,43 @@ describe("a hosted transcriber", () => {
     }
   };
 
-  it("expands --asr openai, insists on a key, and keeps the key out of config.json", async () => {
+  it("--asr modelpilot insists on the ModelPilot key, never writes a key into config.json or the env file, and names a stale provider key", async () => {
     const p = await paths();
     let { out, sink } = await io();
-    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "openai"]), sink,
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), sink,
       { ...p, run: piRun, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2" });
-    expect(out.join("")).toMatch(/~ Voice .*https:\/\/api\.openai\.com\/v1, but no key[\s\S]*TV_AGENT_API_KEY/);
-    // No key → it will not listen → no service, and the env file is a template.
+    expect(out.join("")).toMatch(/~ Voice .*recognition through ModelPilot official, but no key[\s\S]*MODELPILOT_OFFICIAL_API_KEY/);
+    // No key → it will not listen → no service, and the env file is a template that names only ModelPilot's keys.
     expect((await loadConfig(p.configPath)).voice).toBe(false);
-    expect(await readFile(join(dirname(p.configPath), "env"), "utf8")).toMatch(/^# .*\n# TV_AGENT_API_KEY=/);
+    const template = await readFile(join(dirname(p.configPath), "env"), "utf8");
+    expect(template).toMatch(/^# .*\n# The only credentials this box holds: ModelPilot's/);
+    expect(template).toContain("# MODELPILOT_OFFICIAL_API_KEY=");
+    expect(template).not.toContain("TV_AGENT_API_KEY");
 
     const p2 = await paths();
     ({ out, sink } = await io());
-    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "openai"], { TV_AGENT_API_KEY: "sk-test" }), sink,
-      { ...p2, run: piRun, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--tts", "modelpilot"]), sink,
+      { ...p2, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     const page = out.join("");
-    expect(page).toMatch(/✓ Voice .*hosted — only windows with sound in them are sent/);
+    expect(page).toMatch(/✓ Voice .*recognition through ModelPilot official \(hosted — only what follows the wake word is sent\)/);
     const config = await loadConfig(p2.configPath);
-    expect(config).toMatchObject({ voice: true, wakeWord: "hearth", asrBaseUrl: "https://api.openai.com/v1" });
-    expect(JSON.stringify(config)).not.toContain("sk-test");
-    expect(await readFile(join(dirname(p2.configPath), "env"), "utf8")).toContain("TV_AGENT_API_KEY=sk-test");
+    expect(config).toMatchObject({ voice: true, wakeWord: "hearth", asrBaseUrl: "modelpilot", tts: "modelpilot" });
+    expect(JSON.stringify(config)).not.toContain("mp-test");
+    // The key is never copied anywhere by setup: it goes in the env file by the owner's hand, and the unit only points at that file.
+    expect(await readFile(join(dirname(p2.configPath), "env"), "utf8")).not.toContain("mp-test");
     const unit = await readFile(p2.unitPath, "utf8");
     expect(unit).toContain("EnvironmentFile=-%h/.config/hearth/env");
-    expect(unit).not.toContain("sk-test");
+    expect(unit).not.toContain("mp-test");
+
+    // A box set up before 2026-11-10 still holds a provider's key in its env file: setup says so and says what to do.
+    const p3 = await paths();
+    ({ out, sink } = await io());
+    const envFile = join(dirname(p3.configPath), "env");
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), sink,
+      { ...p3, run: piRun, readFile: async (f) => f === envFile ? "TV_AGENT_API_KEY=sk-old\nMODELPILOT_OFFICIAL_API_KEY=mp-ok\n" : PI[f as keyof typeof PI] ?? "", exists: async (f) => f === "/dev/cec0" || f === envFile, nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+    expect(out.join("")).toMatch(/~ Keys .*still holds TV_AGENT_API_KEY[\s\S]*revoke/);
+    expect(out.join("")).not.toContain("sk-old");
+    expect((await loadConfig(p3.configPath)).voice).toBe(true);
   });
 
   // Re-running setup to change something else (`--modelpilot official`) from a shell that never sourced the env file
@@ -298,17 +312,16 @@ describe("a hosted transcriber", () => {
     const p = await paths();
     const { sink } = await io();
     const files: Record<string, string> = { ...PI };
-    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "openai"], { TV_AGENT_API_KEY: "sk-test" }), (await io()).sink,
-      { ...p, run: piRun, readFile: async (f) => files[f] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), (await io()).sink,
+      { ...p, run: piRun, env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" }, readFile: async (f) => files[f] ?? "", exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
     expect((await loadConfig(p.configPath)).voice).toBe(true);
 
     // Plain shell now: no key in the environment, but the file beside the config has it.
     const envFile = join(dirname(p.configPath), "env");
-    const readWithFile = async (f: string) => f === envFile ? "TV_AGENT_API_KEY=sk-test\n" : files[f] ?? "";
+    const readWithFile = async (f: string) => f === envFile ? "MODELPILOT_OFFICIAL_API_KEY=mp-test\n" : files[f] ?? "";
     const again = parseArgs(["--platform", "linux", "setup", "--modelpilot", "official"], configAsEnv(await loadConfig(p.configPath)));
-    expect(again.apiKey).toBeUndefined();
-    await runSetup(again, sink, { ...p, run: piRun, readFile: readWithFile, exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
-    expect(await loadConfig(p.configPath)).toMatchObject({ voice: true, modelpilot: "official", asrBaseUrl: "https://api.openai.com/v1" });
+    await runSetup(again, sink, { ...p, run: piRun, env: {}, readFile: readWithFile, exists: async (f) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c" });
+    expect(await loadConfig(p.configPath)).toMatchObject({ voice: true, modelpilot: "official", asrBaseUrl: "modelpilot" });
   });
 });
 
@@ -335,18 +348,18 @@ describe("the wake-word detector in setup", () => {
     const p = await paths();
     const first = await io();
     await runSetup(
-      parseArgs(["--platform", "linux", "setup", "--asr", "openai", "--wake-detector", "kws"], { TV_AGENT_API_KEY: "sk-test" }),
-      first.sink, deps(p, { env: { HEARTH_KWS_MODEL_PATH: MODEL, HEARTH_KWS_PYTHON: "/home/pi/kws/venv/bin/python", HEARTH_KWS_THRESHOLD: "0.3" } }),
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--wake-detector", "kws"]),
+      first.sink, deps(p, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test", HEARTH_KWS_MODEL_PATH: MODEL, HEARTH_KWS_PYTHON: "/home/pi/kws/venv/bin/python", HEARTH_KWS_THRESHOLD: "0.3" } }),
     );
     expect(first.out.join("")).toMatch(/✓ Wake word\s+a keyword spotter on this box \(sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20\) listens for "hearth"; nothing is recognised until it hears it/);
     const config = await loadConfig(p.configPath);
     expect(config).toMatchObject({ voice: true, wakeWord: "hearth", wakeDetector: "kws", kws: { modelPath: MODEL, python: "/home/pi/kws/venv/bin/python", threshold: 0.3 } });
-    expect(JSON.stringify(config)).not.toContain("sk-test");
+    expect(JSON.stringify(config)).not.toContain("mp-test");
 
     // Later, from a plain shell with no HEARTH_KWS_* and nothing on the command line: what was remembered stands.
     const again = parseArgs(["--platform", "linux", "setup", "--modelpilot", "official"], configAsEnv(config));
     const envFile = join(dirname(p.configPath), "env");     // the key is in the file the service reads, not in this shell
-    await runSetup(again, (await io()).sink, deps(p, { env: {}, readFile: async (f: string) => f === envFile ? "TV_AGENT_API_KEY=sk-test\n" : PI[f as keyof typeof PI] ?? "" }));
+    await runSetup(again, (await io()).sink, deps(p, { env: {}, readFile: async (f: string) => f === envFile ? "MODELPILOT_OFFICIAL_API_KEY=mp-test\n" : PI[f as keyof typeof PI] ?? "" }));
     expect(await loadConfig(p.configPath)).toMatchObject({ wakeDetector: "kws", kws: { modelPath: MODEL }, modelpilot: "official", voice: true });
     // And the config, read back as environment, is what main hands the resolver.
     expect(configAsEnv(config)).toMatchObject({ HEARTH_WAKE_DETECTOR: "kws", HEARTH_KWS_MODEL_PATH: MODEL });
@@ -356,8 +369,8 @@ describe("the wake-word detector in setup", () => {
     const p = await paths();
     const a = await io();
     await runSetup(
-      parseArgs(["--platform", "linux", "setup", "--asr", "openai", "--wake-detector", "kws"], { TV_AGENT_API_KEY: "sk-test" }),
-      a.sink, deps(p, { env: {} }),
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--wake-detector", "kws"]),
+      a.sink, deps(p, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" } }),
     );
     const page = a.out.join("");
     expect(page).toMatch(/~ Wake word\s+HEARTH_KWS_MODEL_PATH is not set/);
@@ -370,8 +383,8 @@ describe("the wake-word detector in setup", () => {
     const p = await paths();
     const a = await io();
     await runSetup(
-      parseArgs(["--platform", "linux", "setup", "--asr", "openai", "--wake-detector", "kws", "--wake", "こんにちは"], { TV_AGENT_API_KEY: "sk-test" }),
-      a.sink, deps(p, { env: { HEARTH_KWS_MODEL_PATH: MODEL } }),
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--wake-detector", "kws", "--wake", "こんにちは"]),
+      a.sink, deps(p, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test", HEARTH_KWS_MODEL_PATH: MODEL } }),
     );
     expect(a.out.join("")).toMatch(/English words or Chinese characters.*--wake-detector transcript/);
     expect((await loadConfig(p.configPath)).wakeDetector).toBeUndefined();
@@ -380,8 +393,8 @@ describe("the wake-word detector in setup", () => {
     const b = await io();
     const q = await paths();
     await runSetup(
-      parseArgs(["--platform", "linux", "setup", "--asr", "openai", "--wake-detector", "kws", "--wake", "hearth,爐火精靈"], { TV_AGENT_API_KEY: "sk-test" }),
-      b.sink, deps(q, { env: { HEARTH_KWS_MODEL_PATH: MODEL } }),
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--wake-detector", "kws", "--wake", "hearth,爐火精靈"]),
+      b.sink, deps(q, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test", HEARTH_KWS_MODEL_PATH: MODEL } }),
     );
     expect(await loadConfig(q.configPath)).toMatchObject({ wakeWord: "hearth,爐火精靈", wakeDetector: "kws" });
     expect(b.out.join("")).toContain("hearth,爐火精靈");

@@ -14,16 +14,16 @@ const memory = () => {
 
 describe("finding ModelPilot from the environment", () => {
   it("does nothing, and builds no client, without a key — a Pi with no credential never reaches for the cloud", async () => {
-    expect(await connectModelPilot({}, memory(), { explicitLlm: false })).toBeUndefined();
-    expect(await connectModelPilot({ MODELPILOT_MODE: "enforce" }, memory(), { explicitLlm: false })).toBeUndefined();
+    expect(await connectModelPilot({}, memory(), {})).toBeUndefined();
+    expect(await connectModelPilot({ MODELPILOT_MODE: "enforce" }, memory(), {})).toBeUndefined();
   });
 
   it("does nothing when switched off, even with a key", async () => {
-    expect(await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_MODE: "off" }, memory(), { explicitLlm: false })).toBeUndefined();
+    expect(await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_MODE: "off" }, memory(), {})).toBeUndefined();
   });
 
   it("with a key: shadow by default, production service, conversation through the router with model auto", async () => {
-    const mp = await connectModelPilot({ MODELPILOT_API_KEY: "mp-key" }, memory(), { explicitLlm: false });
+    const mp = await connectModelPilot({ MODELPILOT_API_KEY: "mp-key" }, memory(), {});
     expect(mp?.config).toMatchObject({ mode: "shadow", baseUrl: PRODUCTION_BASE_URL, apiKey: "mp-key", source: "default" });
     expect(mp?.chat).toEqual({ baseUrl: `${PRODUCTION_BASE_URL}/v1`, model: "auto", apiKey: "mp-key" });
   });
@@ -31,18 +31,17 @@ describe("finding ModelPilot from the environment", () => {
   it("reads the mode, the service and the model from the environment", async () => {
     const mp = await connectModelPilot({
       MODELPILOT_API_KEY: "k", MODELPILOT_MODE: "enforce", MODELPILOT_BASE_URL: "http://lan:8090/", MODELPILOT_MODEL: "cheap-fast",
-    }, memory(), { explicitLlm: false });
+    }, memory(), {});
     expect(mp?.config).toMatchObject({ mode: "enforce", baseUrl: "http://lan:8090", source: "env" });
     expect(mp?.chat).toEqual({ baseUrl: "http://lan:8090/v1", model: "cheap-fast", apiKey: "k" });
   });
 
-  it("leaves conversation to --llm when one is given, or when told to", async () => {
-    expect((await connectModelPilot({ MODELPILOT_API_KEY: "k" }, memory(), { explicitLlm: true }))?.chat).toBeUndefined();
-    expect((await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_CHAT: "off" }, memory(), { explicitLlm: false }))?.chat).toBeUndefined();
+  it("leaves conversation alone when told to (MODELPILOT_CHAT=off) — there is no other model to leave it to", async () => {
+    expect((await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_CHAT: "off" }, memory(), {}))?.chat).toBeUndefined();
   });
 
-  it("still plans in those cases — conversation and planning are separate switches", async () => {
-    const mp = await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_CHAT: "off" }, memory(), { explicitLlm: false });
+  it("still plans in that case — conversation and planning are separate switches", async () => {
+    const mp = await connectModelPilot({ MODELPILOT_API_KEY: "k", MODELPILOT_CHAT: "off" }, memory(), {});
     expect(mp?.wiring.factory).toBeTypeOf("function");
   });
 });

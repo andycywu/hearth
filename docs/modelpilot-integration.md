@@ -388,8 +388,8 @@ things, and without a key it does none of them and nothing leaves the box:
    suggestion is only recorded; `MODELPILOT_MODE=enforce` runs ModelPilot's.
 2. **Conversation.** A question that is not a device goal ("will it rain tomorrow") is a
    chat completion to the router with `model: "auto"`, using the same key
-   (`MODELPILOT_MODEL` picks another; `MODELPILOT_CHAT=off` or an explicit `--llm` keeps
-   conversation where it was). It is sent **without streaming** — risk 4 below was
+   (`MODELPILOT_MODEL` picks another; `MODELPILOT_CHAT=off` leaves conversation to the local
+   skills alone — since 2026-11-10 there is no `--llm` and no other model to leave it to). It is sent **without streaming** — risk 4 below was
    exactly this, and a fake that answered `stream: true` with a plain JSON body showed
    what the failure looks like: an empty reply, with no error.
 3. **Feedback.** Each finished plan is reported to `/v1/feedback`, so ModelPilot learns
@@ -661,8 +661,9 @@ set `window.__MODELPILOT_API_KEY__` before the bundle loads and launch with
    stream, so ModelPilot cannot be dropped in as the agent's conversational
    endpoint without a non-streaming switch. *(The CLI has that switch now:
    `routerChatClient` drops `completeStream`, so the agent asks for a plain
-   completion. The television host's conversation still goes to whatever
-   `?llm=` says.)*
+   completion. Since 2026-11-10 the television hosts and the dev harness do the
+   same: with a ModelPilot key provisioned, conversation is a plain completion to
+   the router, and `?llm=` no longer exists.)*
 5. **The feedback loop has run once, in one direction.** A live enforce pass
    posted a `success: true` verdict that the production service accepted — and
    since `/v1/feedback` answers 404 for a request it does not recognise, an

@@ -4,13 +4,13 @@ import {
   attachTransports, transportSources, createLayoutPolicy,
   type DeviceTransport,
 } from "@hearthkit/core";
-import { createOpenAiCompatibleClient, createScriptedClient, resolveLlmEndpoint } from "@hearthkit/llm-connectors";
+import { createOpenAiCompatibleClient, createScriptedClient } from "@hearthkit/llm-connectors";
 import {
   createConfirmHandler, confirmOverrideFromUrl, runStartupCommands, mountDeviceShell, speakReplies,
   exposeDeviceReport, keyboardOption, renderOption, applyTvTheme, tvThemeOptionsFromUrl,
 } from "@hearthkit/ui";
 import {
-  createModelPilotWiring, resolveModelPilotConfig, type ModelPilotWiring,
+  createModelPilotWiring, resolveModelPilotConfig, type ModelPilotConfig, type ModelPilotWiring,
 } from "@hearthkit/modelpilot";
 import type { InputSource, PlatformProvider } from "@hearthkit/platform-api";
 
@@ -47,13 +47,14 @@ export interface HostDefinition {
    */
   preflight?: () => void;
   /**
-   * Credentials the platform provisioned outside the launch URL — Android's
+   * The credential the platform provisioned outside the launch URL — Android's
    * encrypted keystore, read through the native bridge. A launch URL lives in
    * shell history, in the launch intent and in logcat, and on a shipped
    * television that key is identical on every unit, so this is the only
-   * sanctioned path.
+   * sanctioned path. One key: ModelPilot's. It is the only model service this
+   * runtime talks to (2026-11-10); the providers' keys stay in ModelPilot.
    */
-  provisionedKeys?: () => { llm?: string | undefined; modelPilot?: string | undefined };
+  provisionedKeys?: () => { modelPilot?: string | undefined };
   /**
    * Ways of reaching devices that are not the television — HDMI-CEC today, IR
    * and Matter later.
@@ -98,10 +99,11 @@ export async function bootRuntime(host: HostDefinition): Promise<BootedRuntime |
       ...tvThemeOptionsFromUrl(launchSearch()),
     });
 
-    // A credential the host provisioned goes into the globals the resolvers
-    // read, before either of them runs — and never into the URL.
+    // ModelPilot is the only model this runtime talks to: conversation, planning
+    // and (on a Pi) speech all go through it, and it holds the providers' keys.
+    // Resolved once, here, so `?diag&reach` probes the host that will be used.
     const provisioned = readProvisionedKeys(host);
-    const endpoint = resolveLlmEndpoint();
+    const mpConfig = modelPilotConfig(provisioned.modelPilot);
 
     // Bring-up: `?diag` renders a capability report instead of the agent.
     // Guarded, because the probes and their markdown are 7.9 KB that a working
@@ -109,17 +111,14 @@ export async function bootRuntime(host: HostDefinition): Promise<BootedRuntime |
     // see packages/core/src/features.ts for why.
     if (typeof __HEARTH_DIAG__ === "undefined" || __HEARTH_DIAG__) {
       if (/(^|[?&])diag/.test(launchSearch())) {
-        await showDiagnostics(platform, endpoint.baseUrl, host);
+        await showDiagnostics(platform, mpConfig?.baseUrl, host);
         return undefined;
       }
     }
 
-    const llm = endpoint.baseUrl
-      ? createOpenAiCompatibleClient({
-          baseUrl: endpoint.baseUrl,
-          model: endpoint.model,
-          ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
-        })
+    // Conversation through ModelPilot's router (`model: "auto"` lets it choose), when a key was provisioned.
+    const llm = mpConfig
+      ? createOpenAiCompatibleClient({ baseUrl: `${mpConfig.baseUrl}/v1`, model: "auto", apiKey: mpConfig.apiKey })
       // The offline scripted brain, in builds that carry it. It is a keyword
       // matcher rather than a model, which is what lets `?demo` run on a set
       // whose network was never configured — and also 11 KB on every television
@@ -153,7 +152,7 @@ export async function bootRuntime(host: HostDefinition): Promise<BootedRuntime |
     // carried only on ModelPilot calls, so the service can count installations
     // without the runtime phoning home. See docs/service-metrics.md.
     const installId = await loadInstallId(platform.storage);
-    const modelPilot = buildModelPilotPlanner(provisioned.modelPilot, installId);
+    const modelPilot = mpConfig ? buildModelPilotPlanner(mpConfig, installId) : undefined;
 
     const agent = new Agent({
       platform, llm, confirm, devices,
@@ -184,14 +183,14 @@ export async function bootRuntime(host: HostDefinition): Promise<BootedRuntime |
 
     console.info(
       `[${host.name}] agent ready on ${platform.device.model} (${platform.device.soc}) · ` +
-      `llm=${llm.id} via ${endpoint.source} ${endpoint.baseUrl ?? "(none)"} · ` +
+      `llm=${llm.id} via ${mpConfig ? `modelpilot ${mpConfig.mode} ${mpConfig.baseUrl}` : "no ModelPilot (offline brain)"} · ` +
       `build=${describeFeatures()}`,
     );
 
     // Say which brain is answering: "it works but the model isn't real" is a
     // distinction someone watching a television has no other way to make.
     const ui = mountDeviceShell(agent, platform, {
-      detail: `llm=${endpoint.baseUrl ?? llm.id}`,
+      detail: `llm=${mpConfig?.baseUrl ?? llm.id}`,
       ...renderOption(),
       ...keyboardOption(),
     });
@@ -254,38 +253,26 @@ async function resolveTransports(host: HostDefinition): Promise<DeviceTransport[
  * newer bundle has to keep running on an older host binary that has no such
  * method — no key provisioned simply means it has to come from somewhere else.
  */
-function readProvisionedKeys(host: HostDefinition): { llm?: string; modelPilot?: string } {
-  let keys: { llm?: string | undefined; modelPilot?: string | undefined } = {};
+function readProvisionedKeys(host: HostDefinition): { modelPilot?: string } {
+  let keys: { modelPilot?: string | undefined } = {};
   try {
     keys = host.provisionedKeys?.() ?? {};
   } catch {
     return {};
   }
-  const w = window as unknown as Record<string, unknown>;
-  // `?key=` still wins: it is what you reach for when overriding on the bench.
-  if (keys.llm && !w.__AGENT_LLM_API_KEY__) w.__AGENT_LLM_API_KEY__ = keys.llm;
-  return {
-    ...(keys.llm ? { llm: keys.llm } : {}),
-    ...(keys.modelPilot ? { modelPilot: keys.modelPilot } : {}),
-  };
+  return keys.modelPilot ? { modelPilot: keys.modelPilot } : {};
 }
 
 /**
  * ModelPilot, when a credential has been configured — and nothing otherwise, so
  * a television with no key never reaches for a cloud endpoint.
- * `?modelpilot=shadow|enforce` picks the mode for one launch without a rebuild;
- * the key is never read from the URL.
- *
- * A factory rather than an instance, so the planner reasons over the agent's own
- * capability graph — the one the boot probe withdraws from, not a copy that
- * would keep proposing capabilities this build has already given up on.
+ * `?modelpilot=shadow|enforce|off` picks the mode for one launch without a
+ * rebuild, `?modelpilotUrl=` the service (a mock on the bench); the key is never
+ * read from the URL. Undefined when the feature was built out, no key was
+ * provisioned, or the mode is `off` — and then no client exists that could call.
  */
-function buildModelPilotPlanner(
-  provisionedKey: string | undefined,
-  installId: string,
-): ModelPilotWiring | undefined {
+function modelPilotConfig(provisionedKey: string | undefined): (ModelPilotConfig & { apiKey: string }) | undefined {
   if (typeof __HEARTH_MODELPILOT__ !== "undefined" && !__HEARTH_MODELPILOT__) return undefined;
-
   const config = resolveModelPilotConfig({
     search: launchSearch(),
     globals: {
@@ -294,11 +281,22 @@ function buildModelPilotPlanner(
     },
   });
   console.info(`[modelpilot] mode=${config.mode} (${config.source})`);
-  if (!config.apiKey) return undefined;
+  if (!config.apiKey || config.mode === "off") return undefined;
+  return { ...config, apiKey: config.apiKey };
+}
 
-  // The wiring is shared with the CLI on a Pi (see `createModelPilotWiring`); the console line is the host's own.
+/**
+ * A factory rather than an instance, so the planner reasons over the agent's own
+ * capability graph — the one the boot probe withdraws from, not a copy that
+ * would keep proposing capabilities this build has already given up on.
+ * The wiring is shared with the CLI on a Pi (see `createModelPilotWiring`).
+ */
+function buildModelPilotPlanner(config: ModelPilotConfig & { apiKey: string }, installId: string): ModelPilotWiring | undefined {
+  // The same guard as `modelPilotConfig`, written inline so a build without the service drops the wiring too:
+  // esbuild removes what follows an unconditional return, and nothing else here lets it see that `config` never exists.
+  if (typeof __HEARTH_MODELPILOT__ !== "undefined" && !__HEARTH_MODELPILOT__) return undefined;
   return createModelPilotWiring({
-    config: { ...config, apiKey: config.apiKey },
+    config,
     installId,
     runtimeVersion: RUNTIME_VERSION,
     telemetry: (record: unknown) => console.info("[modelpilot]", JSON.stringify(record)),
@@ -369,15 +367,16 @@ async function showDiagnostics(
 }
 
 /**
- * What a build with no offline brain and no endpoint has to say.
+ * What a build with no offline brain and no ModelPilot key has to say.
  *
  * Not a silent stub: a television that answers nothing looks identical to one
- * that is broken, and the difference — nobody configured a model — is the one
+ * that is broken, and the difference — nobody provisioned a key — is the one
  * thing whoever installed it needs to know.
  */
 function noModelConfigured(): never {
   throw new Error(
-    "No model endpoint configured. Launch with ?llm=<base-url> (and ?model=), or " +
-    "build with --with offline to include the offline scripted brain.",
+    "No ModelPilot key provisioned, and this build has no offline brain. Provision the key " +
+    "(Android: `am start … -e mpKey <key>`; a web host: `window.__MODELPILOT_API_KEY__` before the bundle loads), " +
+    "or build with --with offline to include the offline scripted brain.",
   );
 }

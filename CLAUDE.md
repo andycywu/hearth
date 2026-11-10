@@ -35,7 +35,11 @@ and commit messages all hold to that: say what was checked, not what was hoped.
 - Docs are prose, in the repo's voice. A new capability gets a CHANGELOG entry
   that says what was learned, not just what was added.
 - Secrets never touch a file git can see, a command line, or a unit file.
-  `TV_AGENT_API_KEY` lives in the environment or `~/.config/hearth/env` (0600).
+  The only credentials a box holds are ModelPilot's (`MODELPILOT_OFFICIAL_API_KEY`,
+  `MODELPILOT_LOCAL_API_KEY`), in the environment or `~/.config/hearth/env` (0600).
+- **ModelPilot is the only model service.** No `--llm`, no provider key, no URL a
+  box can be pointed at for conversation, planning, recognition or speech
+  (decided 2026-11-10). The offline scripted brain is a test fixture, not a provider.
 
 ## Layout that matters for the Hub work (M1)
 

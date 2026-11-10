@@ -6,6 +6,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Hearth talks to ModelPilot and to nothing else.** The owner's decision of 2026-11-10: no other model provider
+  anywhere in the repository. Gone are `--llm` / `--model` / `TV_AGENT_LLM` / `TV_AGENT_MODEL` / `TV_AGENT_API_KEY` and
+  `--key` in the CLI (each now an error or a warning that says where ModelPilot's keys live), `--asr openai` and
+  `--asr <url>` (only `modelpilot` and `local` remain), `--tts <url>` (only `modelpilot`), `llmBaseUrl` / `llmModel`
+  in `config.json`, `?llm=` / `?model=` / `?key=` and the `__AGENT_LLM_*` globals on every television host and in the dev
+  harness (`resolveLlmEndpoint` deleted from `llm-connectors`), the Android host's reading of a provider key from the
+  keystore, and `tools/mock-llm-server.mjs` — the emulator acceptance scripts run the offline brain that is already in
+  the bring-up bundle and need no server. The OpenAI-schema wire client stays because it is ModelPilot's protocol,
+  and is built only from a ModelPilot configuration; the offline scripted brain stays as a test fixture (`?demo`, CI,
+  acceptance) and the CLI no longer falls back to it: a Pi with no key still acts on the local skills and answers a
+  question with the fact that nothing is configured to answer it (`apps/cli/src/no-modelpilot.ts`). `hearth setup`
+  now insists on the ModelPilot key for `--asr modelpilot`, writes an env template that names only `MODELPILOT_*`
+  keys, and reports a leftover `TV_AGENT_API_KEY` as a key to delete and revoke. Not touched, and named so nobody
+  assumes: the Kotlin side of the Android host still has `getLlmApiKey` and the `-e key` intent extra, unused by
+  the bundle, to be removed the next time the APK is built. 1319 tests (eight endpoint-resolver tests gone, two
+  CLI tests added).
+
 ### Added
 
 - **A backlog for a verified household and TV device agent, written from what the code and the reports actually

@@ -189,8 +189,10 @@ createScriptedClient(opts?: { id?: string }): LlmClient;   // offline rule-based
 class StreamAccumulator   // OpenAI SSE delta accumulator (for tests/tools)
 ```
 
-`createOpenAiCompatibleClient` works with any OpenAI-compatible endpoint (cloud or
-localhost llama.cpp / Ollama / vLLM) and supports streaming.
+`createOpenAiCompatibleClient` speaks the OpenAI chat-completions schema, which is
+ModelPilot's wire format, and supports streaming. Since 2026-11-10 it is built only
+from a ModelPilot configuration — there is no flag, query or global that points it at
+another endpoint; `resolveLlmEndpoint` was removed with them.
 
 ---
 

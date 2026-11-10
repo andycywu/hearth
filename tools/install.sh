@@ -11,8 +11,8 @@
 # if pnpm is missing, pnpm under ~/.local. No sudo, nothing outside $HOME, nothing fetched at run time.
 #
 # The launcher puts Node first on PATH (so it works from a non-interactive `ssh host hearth …`, which does not read
-# ~/.profile), reads ~/.config/hearth/env into the process if it is there — that is where TV_AGENT_API_KEY and the
-# MODELPILOT_* keys live (mode 0600), so a key never appears on a command line — and runs this checkout's build.
+# ~/.profile), reads ~/.config/hearth/env into the process if it is there — that is where the MODELPILOT_* keys live
+# (mode 0600; the only credentials the box holds), so a key never appears on a command line — and runs this checkout's build.
 set -eu
 
 MODE=install

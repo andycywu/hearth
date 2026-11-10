@@ -85,12 +85,10 @@ adb logcat -d -s chromium:I         # the report, as copyable text
 ### Watch the agent work (`?demo`)
 A self-running, eight-command demo — absolute and relative volume, a read-back,
 an app query, then the same intents in Chinese and Japanese, ending muted-then-
-unmuted so the TV is left as it was found. It needs **no model**: point it at the
-offline brain.
+unmuted so the TV is left as it was found. It needs **no model**: the bundle
+carries the offline brain.
 
 ```bash
-node tools/mock-llm-server.mjs &
-adb reverse tcp:8080 tcp:8099              # if the server is on :8099
 adb shell am start -n tv.aiagent.harness/.MainActivity -e start 'index.html?demo\&confirm=auto'
 ```
 
@@ -107,9 +105,7 @@ Instead of typing the five commands by hand, drive the app over the DevTools
 protocol and diff the result against the CI baseline:
 
 ```bash
-node tools/mock-llm-server.mjs &         # the offline brain as an HTTP endpoint
-adb reverse tcp:8080 tcp:8099            # device 127.0.0.1:8080 → this host
-node tools/device-acceptance.mjs         # PASS/FAIL + platform notes
+node tools/device-acceptance.mjs         # PASS/FAIL + platform notes (offline brain in the bundle)
 ```
 See the verified emulator results in
 [`platform/capability-matrix.md`](platform/capability-matrix.md).
@@ -120,8 +116,7 @@ Same script, same expectations, against a Tizen TV or reference board:
 
 ```bash
 sdb connect <board-ip>:26101             # or plug in USB; `sdb devices` must list it
-node tools/mock-llm-server.mjs --host 0.0.0.0 &
-node tools/package-tizen.mjs --profile tizen-dev      --flags confirm=auto --flags "llm=http://<this-host>:8080/v1"
+node tools/package-tizen.mjs --profile tizen-dev      --flags confirm=auto
 tizen install -n tizen-app.wgt -- apps/tizen-app/Debug
 node tools/device-acceptance-tizen.mjs   # PASS/FAIL + platform notes
 ```
@@ -152,7 +147,7 @@ mode against the mock brain.
   activity is `singleTop` and reloads on a new intent.
 - **`am start` on an already-running app** prints "current task has been brought
   to the front" and does *not* redeliver the intent unless the activity handles
-  `onNewIntent` (ours does) — otherwise your new `?diag`/`?llm=` flags are ignored.
+  `onNewIntent` (ours does) — otherwise your new `?diag`/`?modelpilot=` flags are ignored.
 - **A local model must be reachable over loopback.** Android blocks cleartext http
   by default (targetSdk 28+); the app permits it for loopback only
   (`res/xml/network_security_config.xml`). For a model on your workstation, use
@@ -277,8 +272,6 @@ tz run -p tvaiagent                                # -p = PACKAGE id, not app id
 The self-running demo, with the flags packaged in:
 
 ```bash
-node tools/mock-llm-server.mjs &          # host :8080
-
 # NOTE the argument order — sdb is `reverse <remote> <local>`, the opposite of
 # adb — and the device already uses :8080 (Web Inspector), so pick another
 # remote port or you get "cannot bind socket".
@@ -332,8 +325,10 @@ Run the acceptance script and confirm it matches the CI baseline
 1. "set volume to 30" 2. "make it louder" 3. "mute" 4. "open <an installed app>"
 5. "what's the volume?" — and the Chinese variants.
 
-Point at a model with `?llm=` / the `__AGENT_LLM_BASE_URL__` global (a cloud
-gateway, or a local server on your LAN — see `on-device-inference.md`).
+With no ModelPilot key the offline brain answers. To use ModelPilot — the only
+model service since 2026-11-10 — provision its key (`-e mpKey` on Android,
+`window.__MODELPILOT_API_KEY__` elsewhere) and launch with `?modelpilot=enforce`;
+`?modelpilotUrl=` points at a mock on the bench (`tools/mock-modelpilot-server.mjs`).
 
 ## Common pitfalls
 - **Emulator won't start:** virtualization not enabled (see §0); for Tizen, CPU

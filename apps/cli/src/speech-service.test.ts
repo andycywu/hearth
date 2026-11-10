@@ -16,17 +16,17 @@ describe("resolveSpeechService", () => {
     expect([local.baseUrl, local.label]).toEqual(["http://127.0.0.1:8000/v1", "modelpilot local"]);
   });
 
-  it("never sends the agent's key to ModelPilot, and says which key is missing", () => {
-    expect(resolveSpeechService({ value: "modelpilot", apiKey: "openai-key" }, {})).toEqual({
+  it("says which ModelPilot key is missing", () => {
+    expect(resolveSpeechService({ value: "modelpilot" }, {})).toEqual({
       error: expect.stringMatching(/MODELPILOT_OFFICIAL_API_KEY/),
     });
     expect(resolveSpeechService({ value: "modelpilot", target: "off" }, env)).toEqual({ error: expect.stringMatching(/switched off/) });
   });
 
-  it("keeps a URL as it always was: the agent's key, no confidence asked for", () => {
-    expect(resolveSpeechService({ value: "http://lan:9000/v1/", apiKey: "k", model: "whisper-1" }, env)).toEqual({
-      baseUrl: "http://lan:9000/v1", apiKey: "k", model: "whisper-1", verbose: false, label: "http://lan:9000/v1/",
-    });
+  it("refuses a URL: ModelPilot is the only speech service, so a box cannot be pointed at a provider it does not know (2026-11-10)", () => {
+    for (const v of ["http://lan:9000/v1/", "https://api.openai.com/v1", "openai"]) {
+      expect(resolveSpeechService({ value: v, model: "whisper-1" }, env)).toEqual({ error: expect.stringMatching(/only modelpilot/) });
+    }
   });
 
   it("is nothing for local or unset", () => {

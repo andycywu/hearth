@@ -9,7 +9,7 @@
  *   MODELPILOT_MODE      off | shadow (default) | enforce — see docs/modelpilot-integration.md
  *   MODELPILOT_BASE_URL  the service; production by default
  *   MODELPILOT_MAX_COST  a ceiling per task, in USD
- *   MODELPILOT_CHAT      `off` keeps conversation on whatever `--llm` says
+ *   MODELPILOT_CHAT      `off` leaves conversation to the local skills alone (no other model exists)
  *   MODELPILOT_MODEL     the model asked of the router; `auto` lets it choose
  *
  * Those name one service. To keep two — the hosted one and the copy on the Pi — under their own keys and
@@ -55,7 +55,7 @@ export interface CliModelPilot {
   /** The other service, when `--compare` is asking it the same questions in shadow. */
   comparing?: TargetName;
   wiring: ModelPilotWiring;
-  /** Conversation through the router, unless `--llm` or `MODELPILOT_CHAT=off` said otherwise. */
+  /** Conversation through the router, unless `MODELPILOT_CHAT=off` said otherwise (then only local skills answer). */
   chat: { baseUrl: string; model: string; apiKey: string } | undefined;
 }
 
@@ -63,7 +63,6 @@ export async function connectModelPilot(
   env: Record<string, string | undefined>,
   storage: KeyValueStore,
   o: {
-    explicitLlm: boolean;
     /** `--modelpilot`: a named service, or `off`. Falls back to `MODELPILOT_TARGET`. */
     target?: string;
     /** `--compare`: ask the other named service the same thing in shadow. */
@@ -126,7 +125,7 @@ export async function connectModelPilot(
     ...(named ? { target: named } : {}),
     ...(comparing ? { comparing } : {}),
     wiring,
-    chat: o.explicitLlm || env.MODELPILOT_CHAT?.trim().toLowerCase() === "off"
+    chat: env.MODELPILOT_CHAT?.trim().toLowerCase() === "off"
       ? undefined
       : { baseUrl: `${config.baseUrl}/v1`, model: env.MODELPILOT_MODEL?.trim() || "auto", apiKey },
   };

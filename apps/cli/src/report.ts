@@ -17,7 +17,7 @@ import {
   Agent, collectDeviceReport, deviceReportToMarkdown, DEFAULT_INTENTS, RUNTIME_VERSION,
   type DeviceReport,
 } from "@hearthkit/core";
-import { createScriptedClient } from "@hearthkit/llm-connectors";
+import { createNoModelPilotClient } from "./no-modelpilot.js";
 import { detectVoice, systemRunner } from "@hearthkit/adapter-linux";
 import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { CliOptions } from "./args.js";
@@ -54,12 +54,12 @@ export async function runReport(
   for (const note of [...room.notes, ...room.tree]) log(note);
 
   // No model. The four scenarios are the deterministic planner's territory, and
-  // a report that depended on which LLM happened to be reachable would be a
-  // report about the LLM. The planning-cost section says how many plans needed
-  // one anyway — on a complete capability graph the answer is none.
+  // a report that depended on whether ModelPilot happened to be reachable would be
+  // a report about ModelPilot. The planning-cost section says how many plans
+  // needed one anyway — on a complete capability graph the answer is none.
   const agent = new Agent({
     platform,
-    llm: createScriptedClient(),
+    llm: createNoModelPilotClient(),
     devices: room.devices,
     ...(room.capabilities.length ? { capabilities: room.capabilities } : {}),
     ...(room.tools.length ? { tools: room.tools } : {}),

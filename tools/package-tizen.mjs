@@ -8,7 +8,7 @@
  *                                [--flags "demo&confirm=auto"]
  *
  * `--flags` bakes a query string into the packaged start page, which is how you
- * get `?demo` / `?diag` / `?llm=` onto Tizen — it has no equivalent of Android's
+ * get `?demo` / `?diag` / `?modelpilot=` onto Tizen — it has no equivalent of Android's
  * `-e start` intent extra.
  *
  * One-time setup. This is enough to BUILD a signed .wgt; installing it on a
@@ -129,7 +129,7 @@ if (!existsSync(join(appDir, "icon.png"))) {
 
 /**
  * Tizen has no equivalent of Android's `-e start` intent extra, so `?demo` /
- * `?diag` / `?llm=` have to be baked in at package time.
+ * `?diag` / `?modelpilot=` have to be baked in at package time.
  *
  * The obvious way — `<content src="index.html?demo"/>` in config.xml — does NOT
  * work: the Tizen web runtime drops the query, and `location.search` is empty on

@@ -95,7 +95,8 @@ so that a regression to "verified" fails rather than reading as an improvement.
   and a confirmation gate for high-impact actions
 - **Platform HAL + 7 adapters** — AOSP, Tizen, webOS, Linux, browser/mock, plus
   Titan OS and Xumo stubs — all held to one shared contract test
-- **Any OpenAI-compatible model** — cloud gateway or `localhost` on the TV
+- **One model service: ModelPilot** — it chooses the provider and keeps the providers' keys; the box or the
+  television holds a ModelPilot credential and nothing else (since 2026-11-10 there is no `--llm`)
 - **Three renderers** over one tested view-model: DOM overlay, 2D canvas, and
   Lightning 3 / Blits WebGL for low-end GPUs (`examples/blits-demo`)
 - **Works with no model at all** — an offline scripted brain runs the whole stack
@@ -122,10 +123,10 @@ gap. Platform tooling you don't need is reported as "not set up", not as an erro
 Useful flags: `?render=canvas`, `?diag` (capability report), `?devices` (the
 room), `?cec=mock` (a mock HDMI-CEC bus — a console, an AVR and a box behind it,
 discovered rather than declared; then ask 「我要打 PS5」), `?skills=weather`
-(example skill), `?llm=http://127.0.0.1:11434/v1&model=llama3.2` (real model).
+(example skill), `?modelpilot=enforce` with `window.__MODELPILOT_API_KEY__` set (ModelPilot; otherwise the offline brain).
 
 ```bash
-pnpm test           # 1325 tests
+pnpm test           # 1319 tests
 pnpm bench          # agent-loop latency (p50/p95 per turn)
 ```
 
@@ -162,17 +163,17 @@ hearth --platform linux setup
 ```
 
 It reports what this box can actually do (volume, CEC, microphone, speaker, the status ring) and writes
-`~/.config/hearth/config.json`, so every later `hearth` needs no flags. Add `--asr openai` for hosted
-transcription, `--asr local` for on-box recognition ([`docs/edge-voice.md`](docs/edge-voice.md)),
-`--modelpilot official` or `local` to choose a ModelPilot. Re-running it is safe; it keeps what it
-already knows.
+`~/.config/hearth/config.json`, so every later `hearth` needs no flags. Add `--modelpilot official` (or
+`local`) to choose a ModelPilot, `--asr modelpilot --tts modelpilot` to recognise and speak through it, or
+`--asr local` for on-box recognition when there is no network ([`docs/edge-voice.md`](docs/edge-voice.md)).
+ModelPilot is the only model service Hearth talks to — conversation, planning, recognition and speech —
+and it holds the providers' keys. Re-running setup is safe; it keeps what it already knows.
 
 **4. Keys go in one file, never on a command line.** `setup` creates `~/.config/hearth/env` (mode 0600).
 Add keys with `read -rs` so they appear neither on screen nor in shell history:
 
 ```sh
-read -rs K; echo "TV_AGENT_API_KEY=$K" >> ~/.config/hearth/env; unset K              # OpenAI transcription
-read -rs K; echo "MODELPILOT_OFFICIAL_API_KEY=$K" >> ~/.config/hearth/env; unset K   # hosted ModelPilot
+read -rs K; echo "MODELPILOT_OFFICIAL_API_KEY=$K" >> ~/.config/hearth/env; unset K   # the only key the box holds
 chmod 600 ~/.config/hearth/env
 ```
 
@@ -324,8 +325,6 @@ intents in Chinese and Japanese — against the offline brain, so no model is
 needed. Both `?demo` and `?diag` live in the `--full` build:
 
 ```bash
-node tools/mock-llm-server.mjs &            # the offline brain over HTTP
-adb reverse tcp:8080 tcp:8080
 adb shell am start -n tv.aiagent.harness/.MainActivity -e start 'index.html?demo\&confirm=auto'
 ```
 
@@ -380,10 +379,10 @@ has no third-party dependencies at all.**
 | Runtime | **Node.js ≥ 20** for tooling; the agent itself runs in the TV's WebView | |
 | Package manager | **pnpm 9** workspaces + TypeScript project references | One repo, ~20 packages, real build ordering |
 | Bundler | **esbuild** — one ESM file per target, minified, with feature flags folded out | Fast, and its `define` is what removes optional code |
-| Tests | **Vitest** — 1325 tests, including one that builds the bundle and weighs it | |
+| Tests | **Vitest** — 1319 tests, including one that builds the bundle and weighs it | |
 | Lint | **ESLint 10** flat config with `typescript-eslint` | |
 | UI | Hand-written DOM / Canvas 2D. No framework, no CSS library | A framework would be larger than the agent |
-| Models | Any **OpenAI-compatible** HTTP endpoint — cloud gateway, or `llama.cpp` / Ollama on the TV | No vendor lock-in; see [on-device inference](docs/on-device-inference.md) |
+| Models | **ModelPilot**, and only ModelPilot — it routes to the provider and holds the providers' keys; the offline scripted brain answers when no key is provisioned | One credential per device, no provider key on a television or a Pi; see [ModelPilot integration](docs/modelpilot-integration.md) |
 | Android host | **Kotlin** + WebView bridge, Gradle. Keys in the Android Keystore (AES-GCM) | |
 | Tizen host | Tizen web app (`.wgt`), packaged with **tizen-core (`tz`)** | |
 | webOS host | webOS web app (`.ipk`), packaged with **`ares-package`** | |
@@ -399,7 +398,7 @@ on retail TV hardware yet.**
 
 | | |
 |---|---|
-| Core, HAL, 7 adapters, world model, planner, policy, perception | ✅ done, 1325 tests |
+| Core, HAL, 7 adapters, world model, planner, policy, perception | ✅ done, 1319 tests |
 | Packaging for all three OSes | ✅ verified (.apk / signed .wgt / .ipk) |
 | Android TV emulator bring-up + acceptance run | ✅ passes |
 | Goal mode on the Android TV emulator | ✅ device graph → plan → verify, through logcat |

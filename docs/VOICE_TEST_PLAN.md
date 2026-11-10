@@ -63,7 +63,7 @@ describes), then:
 hearth stt bench bench/stt/tv-commands.json --realtime --out ~/stt-run
 ```
 
-- Run it twice: **hosted** (the current config, `--asr openai`) and **on the box** (`hearth setup --asr local` with
+- Run it twice: **hosted** (`--asr modelpilot`, once ModelPilot serves transcription) and **on the box** (`hearth setup --asr local` with
   `HEARTH_STT_MODEL_PATH` / `HEARTH_STT_RUNTIME_PATH`, see [`edge-voice.md`](edge-voice.md)).
 - **Record per backend:** word/character error rate, the commands it got wrong and what it heard, the delay from the end
   of the audio to the text, resident memory, `get_throttled` before and after.

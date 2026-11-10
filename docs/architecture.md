@@ -37,7 +37,7 @@ packages/platform-api   the HAL: SystemControl, AppControl, Navigation,
   |
 packages/adapter-{web,aosp,tizen,webos,linux}   concrete HAL implementations
 packages/adapter-{titan,xumo}                    stubs: bridge shape + contract test
-packages/llm-connectors                          OpenAI-compatible + scripted
+packages/llm-connectors                          the ModelPilot wire client (OpenAI schema) + the offline scripted brain
 packages/skill-manifest                          declarative HTTP skills (ADR-0002)
 ```
 

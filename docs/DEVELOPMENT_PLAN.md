@@ -78,7 +78,7 @@ on retail TVs degrades gracefully via `has()`.
 - Monorepo (pnpm workspaces, TypeScript project references).
 - Agent core: agent loop, tool registry, LLM abstraction, memory, event bus.
 - Platform HAL (`platform-api`) + three adapters (tizen, aosp, web/mock).
-- LLM connector (OpenAI-compatible, cloud or localhost).
+- LLM connector (OpenAI-schema wire client; since 2026-11-10 pointed only at ModelPilot).
 - App hosts: Tizen `.wgt` skeleton, AOSP WebView + Kotlin bridge skeleton.
 - Apache-2.0 license, CI, contributor docs.
 
@@ -133,10 +133,11 @@ Run against a matrix of {MTK, NVT} × {AOSP, Tizen}. See `docs/platform/`.
 - Latency budget and performance profiling on the weakest target SoC.
 
 ### Phase 4 — On-device inference + open-source release (≈ weeks 12–16)
-- ✅ Local/on-device inference wired: the connector speaks the OpenAI schema, the
-  dev harness accepts `?llm=` (Ollama/llama.cpp/vLLM), device entries default to
-  loopback. Guide: `docs/on-device-inference.md`. Remaining: benchmark model size
-  vs. RAM/latency on real MTK/NVT boards.
+- ✅ then superseded: the connector speaks the OpenAI schema and the harness once
+  accepted `?llm=` (Ollama/llama.cpp/vLLM). On 2026-11-10 every such flag was
+  removed — ModelPilot is the only model service, and an on-device model sits
+  behind a local ModelPilot instead. Guide: `docs/on-device-inference.md`.
+  Remaining: benchmark model size vs. RAM/latency on real MTK/NVT boards.
 - Privacy pass: keep sensitive commands on-device; document the cloud/on-device
   routing policy.
 - Open-source hygiene: ✅ Apache-2.0, `SECURITY.md`, `CONTRIBUTING`, issue/PR

@@ -14,8 +14,8 @@
  * Prerequisites:
  *   pnpm bundle:aosp && (cd apps/aosp-app && ./gradlew :app:assembleDebug)
  *   adb install -r apps/aosp-app/app/build/outputs/apk/debug/app-debug.apk
- *   node tools/mock-llm-server.mjs        # or point --llm at a real endpoint
- *   adb reverse tcp:8080 tcp:8080         # so the device's 127.0.0.1 is this host
+ *   (the bring-up bundle carries the offline scripted brain, so no model server is
+ *   needed; ModelPilot, the only remote model, is provisioned with `-e mpKey`)
  *
  * The app is launched with `?confirm=auto` because launching an app is a
  * confirm-required tool and no one is here to press a native dialog.
@@ -59,7 +59,6 @@ const serial = opt("--serial", null);
 const appName = opt("--app", null);   // default: whatever is installed
 const pkg = opt("--package", "tv.aiagent.harness");
 const activity = opt("--activity", ".MainActivity");
-const llm = opt("--llm", "http://127.0.0.1:8080/v1");
 const port = Number(opt("--port", 9222));
 const asJson = has("--json");
 const skipZh = has("--no-zh");
@@ -181,7 +180,7 @@ const results = { device: {}, tools: [], turns: [], end: {}, zh: null, notes: []
 
 try {
   log(`[device] adb: ${adb}${serial ? ` (${serial})` : ""}`);
-  log(`[device] launching ${pkg}${activity} with ?confirm=auto&llm=${llm}`);
+  log(`[device] launching ${pkg}${activity} with ?confirm=auto (offline brain; ModelPilot only if a key was provisioned)`);
 
   // Relaunch with the bring-up flags. Deliberately NOT `am force-stop` first:
   // stopping the package makes Android drop it from the enabled-accessibility
@@ -191,7 +190,7 @@ try {
   // `adb shell` hands argv to the device's sh, which would read a bare `&` as
   // "run in background" and drop everything after it — escape it.
   sh("shell", "am", "start", "-n", `${pkg}/${activity}`,
-     "-e", "start", `index.html?confirm=auto\\&llm=${llm}`);
+     "-e", "start", "index.html?confirm=auto");
   await sleep(2500);
 
   const socket = webViewSocket();
@@ -296,12 +295,12 @@ try {
     if (results.errors?.length) {
       results.diagnosis = "the agent raised errors — treat this as a platform/transport problem, not the model";
     } else if (results.tools.length === 0) {
-      results.diagnosis = "no tool ran at all — check the endpoint is reachable (adb reverse) and returns tool calls";
+      results.diagnosis = "no tool ran at all — the offline brain should always propose one; check the bundle carries it (--with offline)";
     } else if (results.tools.every((t) => EXPECTED_TOOLS.includes(t))) {
       results.diagnosis =
         "the tools that ran are all legitimate but the sequence differs — usually the model, " +
         "not the device: small models skip the read-then-write and search-then-launch chains. " +
-        "Re-run against tools/mock-llm-server.mjs to confirm the platform is fine.";
+        "Re-run without a ModelPilot key so the offline brain answers, to confirm the platform is fine.";
     } else {
       results.diagnosis = "an unexpected tool ran — check the tool schemas the model is being given";
     }

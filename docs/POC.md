@@ -39,7 +39,7 @@ exist on emulators, so those probes show empty/unsupported — expected.
 ### A0. Browser (baseline, no emulator at all)
 ```bash
 pnpm dev            # http://localhost:5173  — offline scripted brain
-# add ?render=canvas / ?diag ; ?llm=http://127.0.0.1:11434/v1 for a local model
+# add ?render=canvas / ?diag ; ?modelpilot=enforce (with window.__MODELPILOT_API_KEY__) for ModelPilot
 ```
 
 ### A1. Android TV emulator (Android Studio)

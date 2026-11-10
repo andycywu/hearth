@@ -19,9 +19,10 @@ in CI (`packages/acceptance`): the on-device run must match it.
 ## 0. Prerequisites (one-time)
 
 - [ ] Repo builds on your workstation: `pnpm install && pnpm build && pnpm test`
-      (should be green — 1325 tests). Needs **Node 26+**; see `.nvmrc`.
-- [ ] An LLM endpoint to point at. Easiest first pass: a cloud OpenAI-compatible
-      gateway. On-device pass: a localhost server on the TV (see §6).
+      (should be green — 1319 tests). Needs **Node 26+**; see `.nvmrc`.
+- [ ] A ModelPilot key, or none: the bring-up bundle carries the offline scripted
+      brain, so every check below runs with no model at all. ModelPilot is the
+      only model service (2026-11-10); provision its key with `-e mpKey` on Android.
 - [ ] Per platform:
   - **Tizen:** the **Tizen VS Code extension** (Tizen Studio is EOL), which ships
     the `tz` CLI; a local `tz cert` author certificate to build, **plus a Samsung
@@ -45,11 +46,13 @@ pnpm bundle:webos     # → apps/webos-app/main.js
 ```
 - [ ] The three `main.js` files exist.
 
-Set the LLM endpoint the app will use. Either edit the app entry defaults, or set
-globals in the app HTML before `main.js` loads:
+No model endpoint to set: the bundle carries the offline brain, and ModelPilot
+(the only model service since 2026-11-10) is switched on by provisioning its key —
+`-e mpKey <key>` on Android, or in the app HTML before `main.js` loads:
 ```html
-<script>window.__AGENT_LLM_BASE_URL__="http://<endpoint>/v1";window.__AGENT_LLM_MODEL__="<model>";</script>
+<script>window.__MODELPILOT_API_KEY__="<key>";</script>
 ```
+`?modelpilot=enforce|shadow|off` picks the mode per launch; the key is never read from the URL.
 
 ---
 
@@ -168,8 +171,9 @@ Speak or type this script and confirm identical behaviour to the CI baseline:
 
 ## 6. On-device inference (M5)
 
-On the TV (or a box on the same LAN), run an OpenAI-compatible server and point
-the app at it — see [`on-device-inference.md`](on-device-inference.md).
+An on-device model sits behind a ModelPilot (`--modelpilot local` on a Pi; a local
+service on the LAN for a television), never behind a flag of its own — see
+[`on-device-inference.md`](on-device-inference.md).
 - [ ] Agent completes the §5 script driven by the **local** model.
 - [ ] Record model size, RAM headroom, and per-command latency on the weakest SoC.
 

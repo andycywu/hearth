@@ -26,7 +26,7 @@ has: webOS stubs audio and app management, no Samsung-branded set has run
 anything, and CEC, IR, an AVR, a console, a camera and a far-field microphone
 need a room rather than a television.
 
-**1325 tests green**, across 19 packages.
+**1319 tests green**, across 19 packages.
 
 ## At a glance
 
@@ -45,7 +45,7 @@ need a room rather than a television.
 | Build profiles (`--full` / `--with` / `--without`) | ✅ optional code removed at build time, not skipped at runtime — 74 / 95 / 121 KB |
 | Install identity + service metrics | ✅ random, local, resettable id on ModelPilot calls only; no analytics endpoint exists |
 | Device report (`tools/device-report.mjs`, `tools/device-report-tizen.mjs`) | ✅ one command turns a TV into a pasteable markdown section — adb on Android, the Web Inspector on Tizen |
-| LLM connectors (OpenAI-compatible + offline scripted) | ✅ done, with retry |
+| Model client: ModelPilot only (OpenAI-schema wire client + offline scripted brain) | ✅ done, with retry. **2026-11-10:** `--llm`, `TV_AGENT_LLM/API_KEY`, `?llm=`, `__AGENT_LLM_*`, `--asr openai|<url>`, `--tts <url>` and `tools/mock-llm-server.mjs` removed; the CLI, the TV hosts and the dev harness build their one client from a ModelPilot configuration |
 | UI renderers (avatar, DOM overlay, 2D canvas, Blits WebGL) | ✅ one shared view-model behind all of them |
 | Voice (ASR/TTS + wake word) | ✅ Web Speech on web/Tizen/webOS, native bridge on Android, and **ALSA + espeak-ng on Linux, verified on a Pi 3B with a ReSpeaker 4-Mic array 2026-09-16**. Recognition on Linux is an *injected* `Transcriber` — a build without one reports `unsupported` rather than listening to a microphone it cannot understand. No wake word there: that needs an always-on detector, and `VoicePipeline` makes it optional so an adapter can decline instead of imitating one |
 | Edge speech-to-text (`hearth stt`, `packages/edge-voice`) | 🟡 **built and measured on a Pi 3B on clean power 2026-10-12, not yet heard speaking.** Offline sherpa-onnx behind a backend interface: mic → energy VAD → bilingual streaming zipformer → `Transcript`, with a benchmark mode. ~111–115 MB resident and flat across 20 utterances, ~16–20 s to load, real-time factor 0.43–0.48, 0.26–0.39 s from end of audio to final text (≈0.9–1.0 s with the VAD hangover, an estimate). The first run on a bad cable was twice as slow. No recording of a person saying a TV command exists yet; no wake word, no AEC, no intent routing. [`edge-voice.md`](edge-voice.md) |
@@ -56,7 +56,7 @@ need a room rather than a television.
 | **Spoken commands, end to end** | ⛔ **none verified.** Files, a robot voice and a scripted microphone only; no person has been heard yet. Attention word, silence gate, recognition accuracy, distance, false accepts, the boot service: [`VOICE_TEST_PLAN.md`](VOICE_TEST_PLAN.md) (V1–V16) |
 | `--stream-speech` | 🟡 built, off by default: first word ~1.5 s sooner on typed input, ~0.5 s audio-device gap per sentence; nobody has judged it by ear (V9) |
 | Skills — code and JSON manifests | ✅ guide, runnable example, installable manifests |
-| Tests / CI / lint / bundle-size / license / SBOM / secrets gate | ✅ 1325 tests, CI green |
+| Tests / CI / lint / bundle-size / license / SBOM / secrets gate | ✅ 1319 tests, CI green |
 | **Android TV emulator bring-up** | ✅ 11 ok / 0 errors, acceptance script passes |
 | **Goal mode on the Android TV emulator** | ✅ verified 2026-08-18, two device-only defects found and fixed |
 | **Local model driving a real TV** | ✅ on the Android **and** Tizen emulators; 1.5B is too weak to chain tools |
@@ -70,7 +70,7 @@ need a room rather than a television.
 | **Blits promoted to default UI** | ⛔ needs browser/GPU testing |
 | **On-device model benchmark** | ⛔ needs hardware |
 
-## Test coverage (1325 tests)
+## Test coverage (1319 tests)
 
 core 216 · ui 167 · adapter-linux 223 · modelpilot 77 · llm-connectors 66 ·
 skill-manifest 56 · adapter-cec 46 · cli 278 · edge-voice 52 · adapter-aosp 28 · acceptance 20 ·
@@ -178,8 +178,6 @@ cd apps/aosp-app && ./gradlew :app:assembleDebug   # Android host (JDK 17+, SDK)
 On a connected Android device or emulator:
 
 ```bash
-node tools/mock-llm-server.mjs &           # offline brain over HTTP
-adb reverse tcp:8080 tcp:8080
 node tools/device-acceptance.mjs           # the CI acceptance script, on the device
 node tools/device-report.mjs               # → docs/platform/reports/<target>.md
 ```

@@ -12,9 +12,8 @@
  * between is injected**: a `Transcriber` is a function from audio to text, and a
  * build without one reports `unsupported` rather than listening to a microphone
  * it cannot understand. `createOpenAiTranscriber` is the one implementation
- * shipped here, because the runtime already speaks that schema for planning and
- * `?llm=` already points at either a cloud gateway or a box on the LAN —
- * pointing `?asr=` at a local whisper server is the same move.
+ * shipped here, because it is the schema ModelPilot's transcription endpoint
+ * speaks — and ModelPilot is the only service the CLI will point it at.
  *
  * What this deliberately does **not** implement is `startWakeWord`. A wake word
  * needs an always-on detector, and the honest options on this hardware are a

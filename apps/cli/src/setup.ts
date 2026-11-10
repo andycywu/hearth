@@ -109,19 +109,32 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
   }
   findings.push(cec);
 
+  // What an earlier setup wrote, so a re-run keeps what it is not asked to change.
+  const previous = await loadConfig(path);
+
   // --- voice -------------------------------------------------------------------
   const heard = await detectVoice(run);
   const asr = opts.asrBaseUrl;
   const local = asr === "local";
   const sttEnv = local ? localSttEnv(deps.env ?? process.env) : {};
   const localReady = Boolean(sttEnv.HEARTH_STT_SERVER_URL || (sttEnv.HEARTH_STT_MODEL_PATH && sttEnv.HEARTH_STT_RUNTIME_PATH));
-  const hosted = asr !== undefined && /^https:\/\/api\.openai\.com\b/.test(asr);
+  // `modelpilot` is the only hosted recogniser: the box holds a ModelPilot key and ModelPilot holds the providers'.
+  const hosted = asr === "modelpilot";
+  const mpTarget = opts.modelpilot ?? previous.modelpilot ?? "official";
+  const mpKeyVariable = mpTarget === "local" ? "MODELPILOT_LOCAL_API_KEY" : "MODELPILOT_OFFICIAL_API_KEY";
   // The key counts if it is in the environment *or* already in the 0600 file the service reads. Setup is run from a
   // plain shell as often as from one that sourced that file, and judging only the shell turned a working box's
   // `voice: true` into `false` the first time someone re-ran it to change something else (2026-10-16).
   const keyFile = join(dirname(path), "env");
-  const keyInFile = /^TV_AGENT_API_KEY=\S+/m.test(await (deps.readFile ?? ((p: string) => readFile(p, "utf8")))(keyFile).catch(() => ""));
-  const keyMissing = hosted && !opts.apiKey && !keyInFile;
+  const keyFileText = await (deps.readFile ?? ((p: string) => readFile(p, "utf8")))(keyFile).catch(() => "");
+  const keyInFile = new RegExp(`^${mpKeyVariable}=\\S+`, "m").test(keyFileText);
+  const keyInEnv = Boolean((deps.env ?? process.env)[mpKeyVariable]);
+  const keyMissing = hosted && mpTarget !== "off" && !keyInEnv && !keyInFile;
+  // A provider's key left over from before 2026-11-10 is a credential this box no longer uses and should not hold.
+  if (/^TV_AGENT_API_KEY=\S+/m.test(keyFileText)) {
+    findings.push({ what: "Keys", ok: "partial", detail: `${keyFile} still holds TV_AGENT_API_KEY, which Hearth no longer reads`,
+      fix: "Delete that line and revoke the key at the provider; the only credential this box needs is a ModelPilot key." });
+  }
   if (heard.capture && heard.tts) {
     findings.push(local
       ? localReady
@@ -129,12 +142,15 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
         : { what: "Voice", ok: "partial", detail: "microphone and speech are here and `--asr local` is set, but no speech model is configured",
             fix: "Set HEARTH_STT_MODEL_PATH and HEARTH_STT_RUNTIME_PATH (see docs/edge-voice.md) in the environment you run setup in; setup copies them into the service." }
       : asr
-      ? keyMissing
-        ? { what: "Voice", ok: "partial", detail: `microphone (arecord) and speech (espeak-ng); transcription at ${asr}, but no key`,
-            fix: "Put the key in the environment, never on the command line: `export TV_AGENT_API_KEY=sk-…` — or in ~/.config/hearth/env (see below), which the service reads." }
-        : { what: "Voice", ok: true, detail: `microphone (arecord) and speech (espeak-ng); transcription at ${asr}${hosted ? " (hosted — only windows with sound in them are sent)" : ""}` }
+      ? mpTarget === "off"
+        ? { what: "Voice", ok: "partial", detail: "microphone (arecord) and speech (espeak-ng); `--asr modelpilot` is set, but ModelPilot is switched off",
+            fix: "Re-run with `--modelpilot official` (or `local`), or `--asr local` to recognise on this box." }
+        : keyMissing
+        ? { what: "Voice", ok: "partial", detail: `microphone (arecord) and speech (espeak-ng); recognition through ModelPilot ${mpTarget}, but no key`,
+            fix: `Put the key in ~/.config/hearth/env (see below) as ${mpKeyVariable}=… — never on the command line. The service reads that file.` }
+        : { what: "Voice", ok: true, detail: `microphone (arecord) and speech (espeak-ng); recognition through ModelPilot ${mpTarget} (hosted — only what follows the wake word is sent)` }
       : { what: "Voice", ok: "partial", detail: "microphone (arecord) and speech (espeak-ng) are here, but nothing turns speech into text",
-          fix: "Re-run with `--asr openai` (hosted; needs TV_AGENT_API_KEY in ~/.config/hearth/env), `--asr local` (on this box; see docs/edge-voice.md), or `--asr http://<host>:<port>/v1` for a whisper server on the LAN." });
+          fix: "Re-run with `--asr modelpilot` (recognition through ModelPilot; needs its key in ~/.config/hearth/env) or `--asr local` (on this box; see docs/edge-voice.md)." });
   } else if (heard.tts) {
     findings.push({ what: "Voice", ok: "partial", detail: "can speak (espeak-ng) but has no capture device",
       fix: "Plug in a microphone or a ReSpeaker HAT; `arecord -l` should list a card." });
@@ -153,7 +169,6 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     : { what: "Status ring", ok: "partial", detail: "no /dev/spidev0.1 — fine unless this box has a ReSpeaker array" });
 
   // --- what the next `hearth` will do -----------------------------------------
-  const previous = await loadConfig(path);
 
   // The wake-word detector. Remembered with its model path in config.json — like the voice, and for the same reason: a re-run
   // from a shell that does not have HEARTH_KWS_MODEL_PATH must not quietly drop what a working box was doing.
@@ -188,11 +203,10 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     // microphone that acts on everything it hears is a thing to opt into, not
     // to discover.
     ...(heard.capture && asr && !keyMissing && (!local || localReady) ? { wakeWord: opts.wakeWord ?? previous.wakeWord ?? "hearth" } : {}),
-    ...(opts.baseUrl ? { llmBaseUrl: opts.baseUrl } : {}),
     ...(opts.modelpilot ? { modelpilot: opts.modelpilot } : {}),
+    ...(opts.ttsService ? { tts: opts.ttsService } : {}),
     // `kws` only when it can actually start; a request that cannot be honoured leaves what was there alone and says so above.
     ...(wantKws && kwsConfig ? { wakeDetector: "kws" as const, kws: kwsConfig } : opts.wakeDetector === "transcript" ? { wakeDetector: "transcript" as const } : {}),
-    ...(opts.baseUrl && opts.model ? { llmModel: opts.model } : {}),
     writtenBy: `hearth setup, Node ${node}`,
     writtenAt: new Date().toISOString(),
   };
@@ -234,10 +248,9 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     // which is written as JSON for people to read and copy around, and never
     // in a unit file, which `systemctl cat` prints to anyone who asks.
     if (!(await exists(envPath))) {
-      await writeFile(envPath, opts.apiKey
-        ? `# Read by the hearth user service (EnvironmentFile). Keep this file 0600.\nTV_AGENT_API_KEY=${opts.apiKey}\n`
-        : "# Read by the hearth user service (EnvironmentFile). Keep this file 0600.\n# TV_AGENT_API_KEY=sk-…\n# ModelPilot (planning for goals the box cannot close itself, and conversation through the router).\n# Two named services, each with its own key. Choose with `hearth setup --modelpilot official|local`; `hearth modelpilot status` checks them:\n# MODELPILOT_OFFICIAL_API_KEY=…\n# MODELPILOT_LOCAL_API_KEY=…\n# MODELPILOT_MODE=shadow   # off | shadow | enforce\n", { encoding: "utf8", mode: 0o600 });
-      if (!opts.json) io.out(opts.apiKey ? `Wrote ${envPath} (0600) with the API key from the environment.\n` : `Wrote ${envPath} (0600) — put TV_AGENT_API_KEY there for the service.\n`);
+      await writeFile(envPath,
+        "# Read by the hearth user service (EnvironmentFile). Keep this file 0600.\n# The only credentials this box holds: ModelPilot's. It plans, converses, recognises and speaks for Hearth and keeps the\n# model providers' keys itself. Two named services, each with its own key; choose with `hearth setup --modelpilot official|local`,\n# `hearth modelpilot status` checks them:\n# MODELPILOT_OFFICIAL_API_KEY=…\n# MODELPILOT_LOCAL_API_KEY=…\n# MODELPILOT_MODE=shadow   # off | shadow | enforce\n", { encoding: "utf8", mode: 0o600 });
+      if (!opts.json) io.out(`Wrote ${envPath} (0600) — put the ModelPilot key there (${mpKeyVariable}) for the service.\n`);
     }
     if (!opts.json) {
       if (config.modelpilot) io.out(`ModelPilot: ${config.modelpilot}${config.modelpilot === "off" ? "" : ` — keys live in ${envPath}; \`hearth modelpilot status\` says whether it answers.`}\n`);

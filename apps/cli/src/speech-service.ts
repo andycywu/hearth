@@ -1,12 +1,13 @@
 /**
- * Where speech is recognised and spoken, when it is not on this box.
+ * Where speech is recognised and spoken, when it is not on this box: ModelPilot, and nothing else.
  *
  * A Pi 3B cannot run a recogniser good enough for a product (2026-11-04: the on-box model turned "小聲一點" into
- * "小声鼎鼎") or a natural voice in time to answer (Kokoro took 48 s for 2.4 s of speech). Both go to ModelPilot, which
- * chooses the provider as it does for conversation: `--asr modelpilot`, `--tts modelpilot`. The box holds a ModelPilot key
- * and nothing else; the providers' keys stay in ModelPilot.
+ * "小声鼎鼎"; 2026-11-10: ten Chinese commands, none recognised) or a natural voice in time to answer (Kokoro took 48 s
+ * for 2.4 s of speech). Both go to ModelPilot, which chooses the provider as it does for conversation: `--asr modelpilot`,
+ * `--tts modelpilot`. The box holds a ModelPilot key and nothing else; the providers' keys stay in ModelPilot.
  *
- * `--asr <url>` / `--tts <url>` still take any OpenAI-schema server (a LAN whisper, OpenAI itself) with the agent's key.
+ * Until 2026-11-10 `--asr <url>` / `--tts <url>` took any OpenAI-schema server with the agent's own key. That path is
+ * gone: a URL here is an error, so a box cannot quietly be pointed at a provider ModelPilot does not know about.
  */
 import { resolveTarget } from "./modelpilot-targets.js";
 
@@ -22,12 +23,10 @@ export interface SpeechService {
 }
 
 export interface SpeechChoice {
-  /** `modelpilot`, a URL, or undefined for "not configured". `local` is not a service and is not resolved here. */
+  /** `modelpilot`, or undefined for "not configured". `local` is not a service and is not resolved here. */
   value: string | undefined;
   /** `--modelpilot`: which named ModelPilot. */
   target?: "official" | "local" | "off" | undefined;
-  /** Key for a plain URL (the agent's key, as `--asr <url>` always used). */
-  apiKey?: string | undefined;
   model?: string | undefined;
 }
 
@@ -44,13 +43,7 @@ export function resolveSpeechService(
     if (!target.apiKey) return { error: `modelpilot ${target.name} has no key: set ${target.keyVariable} in ~/.config/hearth/env` };
     return { baseUrl: `${target.baseUrl}/v1`, apiKey: target.apiKey, model: choice.model ?? "auto", verbose: true, label: `modelpilot ${target.name}` };
   }
-  return {
-    baseUrl: v.replace(/\/+$/, ""),
-    ...(choice.apiKey ? { apiKey: choice.apiKey } : {}),
-    ...(choice.model ? { model: choice.model } : {}),
-    verbose: false,
-    label: v,
-  };
+  return { error: `"${v}" is not a speech service Hearth will use: only modelpilot (or local, for recognition on this box). ModelPilot holds the providers' keys` };
 }
 
 /** Words a recogniser should lean towards in this room. */

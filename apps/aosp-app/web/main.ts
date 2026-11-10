@@ -18,12 +18,11 @@ void bootRuntime({
     //   adb shell am start -n tv.aiagent.harness/.MainActivity -e mpKey <key>
     // Optional-chained so a newer bundle still runs on an older host APK that
     // has no such method.
+    // Only ModelPilot's key is read (2026-11-10). The bridge still exposes `getLlmApiKey` for an older
+    // keystore entry; nothing here asks for it, and the provider key it held should be revoked.
     const bridge = (window as unknown as {
-      TvNativeBridge?: { getLlmApiKey?: () => string; getModelPilotApiKey?: () => string };
+      TvNativeBridge?: { getModelPilotApiKey?: () => string };
     }).TvNativeBridge;
-    return {
-      llm: bridge?.getLlmApiKey?.() || undefined,
-      modelPilot: bridge?.getModelPilotApiKey?.() || undefined,
-    };
+    return { modelPilot: bridge?.getModelPilotApiKey?.() || undefined };
   },
 });

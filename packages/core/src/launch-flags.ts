@@ -1,5 +1,5 @@
 /**
- * Where launch flags (`?demo`, `?ask=`, `?llm=`, `?diag`) actually come from.
+ * Where launch flags (`?demo`, `?ask=`, `?modelpilot=`, `?diag`) actually come from.
  *
  * A query string on the start page is the obvious way to parameterize a TV app
  * without rebuilding it, and it works on Android (`-e start`) and in a browser.

@@ -24,6 +24,7 @@ export interface HearthConfig {
   tvModule?: string;
   /** Listen on the microphone by default. */
   voice?: boolean;
+  /** `modelpilot` or `local`; see `CliOptions.asrBaseUrl`. Any other value is ignored with a warning. */
   asrBaseUrl?: string;
   asrModel?: string;
   /** Show outcomes on the APA102 ring by default. */
@@ -36,8 +37,6 @@ export interface HearthConfig {
   kws?: KwsConfig;
   /** Extra spellings of the wake word, or `false` for none; see wake.ts. */
   wakeAliases?: string[] | false;
-  llmBaseUrl?: string;
-  llmModel?: string;
   /** Which named ModelPilot to use (`official` | `local` | `off`); the keys stay in the env file. */
   modelpilot?: "official" | "local" | "off";
   /** Speak a streamed reply sentence by sentence as it arrives; see `CliOptions.streamSpeech`. */
@@ -49,7 +48,7 @@ export interface HearthConfig {
   ttsSpeed?: number;
   /** The status ring's brightness, percent of its built-in levels. */
   ledBrightness?: number;
-  /** `modelpilot` or a URL: who speaks the replies (`--tts`). */
+  /** `modelpilot`: replies are spoken through ModelPilot (`--tts`). */
   tts?: string;
   ttsPitch?: number;
   /** When and by what this was written — for the person reading the file, not the code. */
@@ -86,8 +85,6 @@ export async function saveConfig(config: HearthConfig, path = configPath()): Pro
 export function configAsEnv(config: HearthConfig): Record<string, string> {
   const env: Record<string, string> = {};
   if (config.platform) env.TV_PLATFORM = config.platform;
-  if (config.llmBaseUrl) env.TV_AGENT_LLM = config.llmBaseUrl;
-  if (config.llmModel) env.TV_AGENT_MODEL = config.llmModel;
   if (config.asrBaseUrl) env.TV_AGENT_ASR = config.asrBaseUrl;
   if (config.asrModel) env.TV_AGENT_ASR_MODEL = config.asrModel;
   if (config.tvModule) env.HEARTH_TV_MODULE = config.tvModule;

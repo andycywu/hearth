@@ -142,7 +142,7 @@ class MainActivity : AppCompatActivity() {
     /**
      * The activity is `singleTop`, so a second `am start` re-uses this instance
      * and arrives here instead of onCreate. Reloading on a new intent is what
-     * lets bring-up switch pages (`?diag`, `?llm=…`) on a running app — and it
+     * lets bring-up switch pages (`?diag`, `?modelpilot=…`) on a running app — and it
      * matters that the process survives: force-stopping the app makes Android
      * drop it from the enabled-accessibility-services list, which silently
      * disables navigation.

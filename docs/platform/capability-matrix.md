@@ -503,9 +503,7 @@ Then run the acceptance script against the same device to check behaviour, not
 just capability:
 
 ```bash
-node tools/mock-llm-server.mjs &                 # offline brain over HTTP
-adb reverse tcp:8080 tcp:8099                    # device 127.0.0.1:8080 → host
-node tools/device-acceptance.mjs                 # compares against the CI baseline
+node tools/device-acceptance.mjs                 # compares against the CI baseline (offline brain in the bundle)
 ```
 
 **Locally (mock adapter, for sanity):**

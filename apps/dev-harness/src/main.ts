@@ -8,9 +8,7 @@ import {
   mountAgentOverlay, mountAgentCanvas, mountAgentAvatar, createConfirmHandler, speakReplies,
   createListeningState,
 } from "@hearthkit/ui";
-import {
-  createScriptedClient, createOpenAiCompatibleClient, resolveLlmEndpoint,
-} from "@hearthkit/llm-connectors";
+import { createScriptedClient, createOpenAiCompatibleClient } from "@hearthkit/llm-connectors";
 import { createWeatherTool } from "@hearthkit/skills-example";
 import { createScriptedSource, occupancyScript } from "@hearthkit/perception-mock";
 import { createCecTransport, createMockCecBus, MOCK_LIVING_ROOM } from "@hearthkit/adapter-cec";
@@ -25,9 +23,6 @@ declare global {
   interface Window {
     __MODELPILOT_API_KEY__?: string;
     __MODELPILOT_BASE_URL__?: string;
-    __AGENT_LLM_BASE_URL__?: string;
-    __AGENT_LLM_MODEL__?: string;
-    __AGENT_LLM_API_KEY__?: string;
   }
 }
 
@@ -51,21 +46,7 @@ async function boot(): Promise<void> {
     return;
   }
 
-  // Endpoint config precedence: URL query (?llm=…&model=…) > window globals >
-  // offline scripted brain. The query form lets you point at a local model with
-  // no code edit, e.g. ?llm=http://127.0.0.1:11434/v1&model=llama3.2
-  // Same resolver the device hosts use — no default here, so with nothing
-  // configured we fall back to the offline brain instead of a dead endpoint.
   const params = new URLSearchParams(launchSearch());
-  const endpoint = resolveLlmEndpoint();
-
-  const llm: LlmClient = endpoint.baseUrl
-    ? createOpenAiCompatibleClient({
-        baseUrl: endpoint.baseUrl,
-        model: endpoint.model,
-        ...(endpoint.apiKey ? { apiKey: endpoint.apiKey } : {}),
-      })
-    : createScriptedClient();
 
   // `?skills=weather` registers the example cross-vendor skill (docs/skills.md).
   // Opt-in because it talks to the network, which the offline demo otherwise
@@ -152,6 +133,12 @@ async function boot(): Promise<void> {
   // planner from the factory, so this is the only place that ever holds the
   // instance — and the instance is the only thing that knows which ModelPilot
   // request a finished plan came from.
+  // ModelPilot is the only model this harness talks to (2026-11-10): with a key, conversation goes through its
+  // router (`model: "auto"`); without one, the offline scripted brain answers — a keyword matcher, not a model.
+  // There is no `?llm=`: a URL that points the harness at a provider of its own is exactly what was removed.
+  const llm: LlmClient = mpConfig.apiKey && mpConfig.mode !== "off"
+    ? createOpenAiCompatibleClient({ baseUrl: `${mpConfig.baseUrl}/v1`, model: "auto", apiKey: mpConfig.apiKey })
+    : createScriptedClient();
   let modelPilot: ReturnType<typeof createModelPilotPlanner> | undefined;
   const planner = mpConfig.apiKey
     // A factory, so the planner reasons over the agent's *own* capability graph —

@@ -13,8 +13,8 @@ describe("parseArgs", () => {
   });
 
   it("accepts --flag value and --flag=value alike", () => {
-    expect(parseArgs(["--llm", "http://a/v1"]).baseUrl).toBe("http://a/v1");
-    expect(parseArgs(["--llm=http://b/v1"]).baseUrl).toBe("http://b/v1");
+    expect(parseArgs(["--asr", "local"]).asrBaseUrl).toBe("local");
+    expect(parseArgs(["--asr=modelpilot"]).asrBaseUrl).toBe("modelpilot");
   });
 
   it("lets a flag beat the environment", () => {
@@ -23,8 +23,48 @@ describe("parseArgs", () => {
   });
 
   it("reads the environment when no flag says otherwise", () => {
-    const opts = parseArgs([], { TV_PLATFORM: "linux", TV_AGENT_LLM: "http://x/v1", TV_AGENT_MODEL: "m" });
-    expect(opts).toMatchObject({ platform: "linux", baseUrl: "http://x/v1", model: "m" });
+    const opts = parseArgs([], { TV_PLATFORM: "linux", TV_AGENT_ASR: "modelpilot", TV_AGENT_ASR_MODEL: "m" });
+    expect(opts).toMatchObject({ platform: "linux", asrBaseUrl: "modelpilot", asrModel: "m" });
+  });
+
+  describe("ModelPilot is the only model service (2026-11-10)", () => {
+    it("refuses every flag that used to name a model endpoint, with the reason, and does not run the value as a command", () => {
+      for (const argv of [["--llm", "http://a/v1"], ["--llm=http://a/v1"], ["--model", "llama3.2"]]) {
+        const o = parseArgs(argv);
+        expect(o.errors[0]).toMatch(/no longer accepted.*ModelPilot only/);
+        expect(o.commands).toEqual([]);
+      }
+    });
+
+    it("takes --asr modelpilot|local and nothing else: a URL or openai is an error that says where the keys live", () => {
+      expect(parseArgs(["--asr", "modelpilot"]).asrBaseUrl).toBe("modelpilot");
+      expect(parseArgs(["--asr", "LOCAL"]).asrBaseUrl).toBe("local");
+      for (const v of ["openai", "http://lan:9000/v1", "https://api.openai.com/v1"]) {
+        const o = parseArgs(["--asr", v]);
+        expect(o.asrBaseUrl).toBeUndefined();
+        expect(o.errors[0]).toMatch(/--asr must be modelpilot or local/);
+        expect(o.errors[0]).toMatch(/MODELPILOT_OFFICIAL_API_KEY/);
+      }
+    });
+
+    it("takes --tts modelpilot and nothing else", () => {
+      expect(parseArgs(["--tts", "modelpilot"]).ttsService).toBe("modelpilot");
+      expect(parseArgs(["--tts", "http://lan:9000/v1"]).errors[0]).toMatch(/--tts must be modelpilot/);
+      expect(parseArgs([], { HEARTH_TTS: "modelpilot" }).ttsService).toBe("modelpilot");
+      const o = parseArgs([], { HEARTH_TTS: "http://lan:9000/v1" });
+      expect(o.ttsService).toBeUndefined();
+      expect(o.warnings[0]).toMatch(/HEARTH_TTS must be modelpilot/);
+    });
+
+    it("warns about, and ignores, the provider settings an older config or shell may still carry", () => {
+      const o = parseArgs([], { TV_AGENT_LLM: "http://x/v1", TV_AGENT_API_KEY: "sk-old", TV_AGENT_ASR: "https://api.openai.com/v1" });
+      expect(o.asrBaseUrl).toBeUndefined();
+      expect(o.warnings.join("\n")).toMatch(/TV_AGENT_LLM \/ TV_AGENT_MODEL are no longer read/);
+      expect(o.warnings.join("\n")).toMatch(/TV_AGENT_API_KEY is no longer read.*revoke/);
+      expect(o.warnings.join("\n")).toMatch(/TV_AGENT_ASR must be modelpilot or local/);
+      expect(o.warnings.join("\n")).not.toContain("sk-old");
+      expect(o.errors).toEqual([]);
+    });
   });
 
   it("takes the ring's brightness as a percent, from a flag, the environment or the config, and refuses one out of range", () => {
@@ -43,17 +83,12 @@ describe("parseArgs", () => {
   });
 
   describe("the API key", () => {
-    it("comes from the environment", () => {
-      expect(parseArgs([], { TV_AGENT_API_KEY: "sk-1" }).apiKey).toBe("sk-1");
-    });
-
     it("is refused on the command line, because ps shows everyone your argv", () => {
       // Not silently ignored: a key that looks accepted and isn't would send the
       // request unauthenticated and the failure would look like a server fault.
       const opts = parseArgs(["--key", "sk-secret"]);
-      expect(opts.apiKey).toBeUndefined();
       expect(opts.errors[0]).toMatch(/not accepted/);
-      expect(opts.errors[0]).toMatch(/TV_AGENT_API_KEY/);
+      expect(opts.errors[0]).toMatch(/MODELPILOT_OFFICIAL_API_KEY/);
     });
 
     it("doesn't leave the refused key behind as a command to run", () => {
@@ -72,16 +107,12 @@ describe("parseArgs", () => {
   });
 
   it("complains when a value-taking flag is last", () => {
-    expect(parseArgs(["--llm"]).errors[0]).toMatch(/--llm needs a value/);
+    expect(parseArgs(["--asr"]).errors[0]).toMatch(/--asr needs a value/);
   });
 
   it("warns that --json alone can still stop on a prompt", () => {
     expect(parseArgs(["--json"]).warnings[0]).toMatch(/--yes/);
     expect(parseArgs(["--json", "--yes"]).warnings).toEqual([]);
-  });
-
-  it("always has a model, since the client requires one", () => {
-    expect(parseArgs([]).model).toBeTruthy();
   });
 
   it("handles the short forms", () => {
@@ -131,9 +162,9 @@ describe("hearth setup and the config it writes", () => {
   });
 
   it("reads what setup wrote, expressed as environment, underneath the real environment", () => {
-    const fromConfig = { TV_PLATFORM: "linux", HEARTH_CEC: "/dev/cec1", HEARTH_VOICE: "1", HEARTH_LEDS: "1", HEARTH_WAKE: "hearth", TV_AGENT_ASR: "http://a/v1" };
+    const fromConfig = { TV_PLATFORM: "linux", HEARTH_CEC: "/dev/cec1", HEARTH_VOICE: "1", HEARTH_LEDS: "1", HEARTH_WAKE: "hearth", TV_AGENT_ASR: "modelpilot" };
     expect(parseArgs([], fromConfig)).toMatchObject({
-      platform: "linux", cec: "/dev/cec1", voice: true, leds: true, wakeWord: "hearth", asrBaseUrl: "http://a/v1",
+      platform: "linux", cec: "/dev/cec1", voice: true, leds: true, wakeWord: "hearth", asrBaseUrl: "modelpilot",
     });
     expect(parseArgs([], { ...fromConfig, HEARTH_CEC: "off" }).cec).toBe(false);
     // Flags still win.

@@ -8,10 +8,6 @@ export interface CliOptions {
   /** Commands to run and exit. Empty means interactive. */
   commands: string[];
   platform: "mock" | "linux";
-  baseUrl?: string;
-  /** Always set: the OpenAI-compatible client requires one. */
-  model: string;
-  apiKey?: string;
   /** Don't print the tool trace to stderr. */
   quiet: boolean;
   /** Answer confirmation prompts without asking. Needed when stdin is a pipe. */
@@ -25,13 +21,15 @@ export interface CliOptions {
    */
   voice: boolean;
   /**
-   * Where recorded audio is turned into text — an OpenAI-compatible
-   * `/audio/transcriptions`, cloud or a whisper server on the LAN.
+   * Where recorded audio is turned into text: `modelpilot` (the named ModelPilot of `--modelpilot`, which picks the
+   * recogniser and holds the providers' keys) or `local` (the on-box sherpa-onnx recogniser, a fallback for a box with
+   * no network — docs/edge-voice.md). Nothing else: Hearth does not talk to a model provider directly (2026-11-10).
    *
    * Without it `--voice` can still speak but not listen, and says so at startup
    * rather than sitting silently in front of a microphone it cannot understand.
    */
-  asrBaseUrl?: string;
+  asrBaseUrl?: "modelpilot" | "local";
+  /** `--asr-model`: the recogniser ModelPilot is asked for (`auto` when unset). */
   asrModel?: string;
   /** The APA102 status ring on a ReSpeaker array, if this box has one. */
   leds: boolean;
@@ -116,8 +114,8 @@ export interface CliOptions {
   ledBrightness?: number;
   /** `--trust-speech`: act on whatever the recogniser heard, vouched for or not (spoken-guess.ts). Off by default. */
   trustSpeech?: boolean;
-  /** `--tts modelpilot|<url>`: who speaks the replies when not espeak-ng on this box (speech-service.ts). */
-  ttsService?: string;
+  /** `--tts modelpilot`: replies are spoken by ModelPilot's synthesiser, espeak-ng when it fails (speech-service.ts). */
+  ttsService?: "modelpilot";
   ttsPitch?: number;
   /** `--target N`: the CEC logical address a `hearth cec` command is aimed at. */
   target?: number;
@@ -145,27 +143,31 @@ export interface CliOptions {
 }
 
 const PLATFORMS = ["mock", "linux"] as const;
-const DEFAULT_MODEL = "local-tv-agent";
+
+/** Said for every flag that used to point Hearth at a model provider of its own. */
+export const MODELPILOT_ONLY =
+  "Hearth talks to ModelPilot only: it chooses the model and holds the providers' keys. Use --modelpilot official|local " +
+  "(key in ~/.config/hearth/env as MODELPILOT_OFFICIAL_API_KEY / MODELPILOT_LOCAL_API_KEY)";
 
 /**
  * Parse argv (without `node` and the script path) and the environment.
  *
- * Flags beat environment variables, which beat defaults — the usual order, and
- * the one that makes `TV_AGENT_LLM=… hearth --llm other` do what it looks like.
+ * Flags beat environment variables, which beat defaults — the usual order.
  *
- * The API key is the exception: it is read **only** from the environment. On a
- * shared machine `ps` shows every process's arguments, so a key passed as a flag
- * is a key handed to anyone with a shell. This is the same reasoning that took
- * it out of the TV's launch URL; `--key` is accepted and rejected loudly rather
- * than silently ignored, because failing quietly here would be worse.
+ * Keys are read **only** from the environment. On a shared machine `ps` shows
+ * every process's arguments, so a key passed as a flag is a key handed to anyone
+ * with a shell. This is the same reasoning that took it out of the TV's launch
+ * URL; `--key` is accepted and rejected loudly rather than silently ignored,
+ * because failing quietly here would be worse.
+ *
+ * Since 2026-11-10 there is no way to name a model endpoint: `--llm`, `--model`,
+ * `--asr <url>` and `--tts <url>` are refused with the reason. The box holds a
+ * ModelPilot credential and nothing else.
  */
 export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}): CliOptions {
   const opts: CliOptions = {
     commands: [],
     platform: "mock",
-    // Matches the device hosts' default, so the same server config works for
-    // both. A local server usually ignores it; a cloud one requires it.
-    model: DEFAULT_MODEL,
     quiet: false,
     yes: false,
     voice: false,
@@ -202,10 +204,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       opts.errors.push(`TV_PLATFORM must be one of ${PLATFORMS.join(", ")} (got "${envPlatform}")`);
     }
   }
-  if (env.TV_AGENT_LLM) opts.baseUrl = env.TV_AGENT_LLM;
-  if (env.TV_AGENT_MODEL) opts.model = env.TV_AGENT_MODEL;
-  if (env.TV_AGENT_API_KEY) opts.apiKey = env.TV_AGENT_API_KEY;
-  if (env.TV_AGENT_ASR) opts.asrBaseUrl = expandAsr(env.TV_AGENT_ASR);
+  if (env.TV_AGENT_LLM || env.TV_AGENT_MODEL) opts.warnings.push(`TV_AGENT_LLM / TV_AGENT_MODEL are no longer read — ${MODELPILOT_ONLY}`);
+  if (env.TV_AGENT_API_KEY) opts.warnings.push("TV_AGENT_API_KEY is no longer read: remove it from ~/.config/hearth/env and revoke it at the provider");
+  if (env.TV_AGENT_ASR) {
+    const a = parseAsr(env.TV_AGENT_ASR);
+    if (a) opts.asrBaseUrl = a;
+    else opts.warnings.push(`TV_AGENT_ASR must be modelpilot or local (got "${env.TV_AGENT_ASR}") — ignored; ${MODELPILOT_ONLY}`);
+  }
   if (env.TV_AGENT_ASR_MODEL) opts.asrModel = env.TV_AGENT_ASR_MODEL;
   // These three exist so `hearth setup` can write a config that stands in for
   // flags (see config.ts); they are read from the environment the same way.
@@ -214,7 +219,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   if (env.HEARTH_VOICE === "1") opts.voice = true;
   if (env.HEARTH_LEDS === "1") opts.leds = true;
   if (env.HEARTH_TRUST_SPEECH === "1") opts.trustSpeech = true;
-  if (env.HEARTH_TTS) opts.ttsService = env.HEARTH_TTS.trim();
+  if (env.HEARTH_TTS) {
+    if (env.HEARTH_TTS.trim().toLowerCase() === "modelpilot") opts.ttsService = "modelpilot";
+    else opts.warnings.push(`HEARTH_TTS must be modelpilot (got "${env.HEARTH_TTS}") — ignored; ${MODELPILOT_ONLY}`);
+  }
   if (env.HEARTH_LED_BRIGHTNESS) {
     const n = Number(env.HEARTH_LED_BRIGHTNESS);
     if (Number.isFinite(n) && n >= 1 && n <= 100) opts.ledBrightness = n;
@@ -240,7 +248,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     const takeValue = (name: string): string | undefined => {
-      // `--llm=x` and `--llm x` both, because both are muscle memory.
+      // `--asr=x` and `--asr x` both, because both are muscle memory.
       const inline = arg.indexOf("=");
       if (inline !== -1) return arg.slice(inline + 1);
       const next = argv[++i];
@@ -268,7 +276,13 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--voice": opts.voice = true; break;
       case "--leds": opts.leds = true; break;
       case "--trust-speech": opts.trustSpeech = true; break;
-      case "--tts": { const v = takeValue("--tts"); if (v !== undefined) opts.ttsService = v.trim(); break; }
+      case "--tts": {
+        const v = takeValue("--tts");
+        if (v === undefined) break;
+        if (v.trim().toLowerCase() === "modelpilot") opts.ttsService = "modelpilot";
+        else opts.errors.push(`--tts must be modelpilot (got "${v}"): ${MODELPILOT_ONLY}`);
+        break;
+      }
       case "--led-brightness": {
         const v = takeValue("--led-brightness");
         if (v === undefined) break;
@@ -353,15 +367,24 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         opts.room = v;
         break;
       }
-      case "--asr": { const v = takeValue("--asr"); if (v !== undefined) opts.asrBaseUrl = expandAsr(v); break; }
+      case "--asr": {
+        const v = takeValue("--asr");
+        if (v === undefined) break;
+        const a = parseAsr(v);
+        if (a) opts.asrBaseUrl = a;
+        else opts.errors.push(`--asr must be modelpilot or local (got "${v}"): ${MODELPILOT_ONLY}`);
+        break;
+      }
       case "--asr-model": { const v = takeValue("--asr-model"); if (v !== undefined) opts.asrModel = v; break; }
-      case "--llm": { const v = takeValue("--llm"); if (v !== undefined) opts.baseUrl = v; break; }
-      case "--model": { const v = takeValue("--model"); if (v !== undefined) opts.model = v; break; }
+      case "--llm": case "--model":
+        takeValue(name);   // consume the value so it is not read as a command
+        opts.errors.push(`${name} is no longer accepted: ${MODELPILOT_ONLY}`);
+        break;
       case "--key": case "--api-key":
         takeValue(name);   // consume it so it can't be read as a command
         opts.errors.push(
           `${name} is not accepted: process arguments are visible to every user on ` +
-          "the machine. Use the TV_AGENT_API_KEY environment variable.",
+          "the machine. Put the ModelPilot key in ~/.config/hearth/env (MODELPILOT_OFFICIAL_API_KEY).",
         );
         break;
       default:
@@ -442,8 +465,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // Not during setup, which says the same thing in context, with the fix.
   if (opts.voice && !opts.asrBaseUrl && !opts.setup) {
     opts.warnings.push(
-      "--voice without --asr: this build can speak but not listen. Point --asr at an " +
-      "OpenAI-compatible /audio/transcriptions (a whisper server on the LAN will do).",
+      "--voice without --asr: this build can speak but not listen. Give --asr modelpilot " +
+      "(recognition through ModelPilot) or --asr local (the on-box recogniser).",
     );
   }
   if (opts.voice && opts.platform !== "linux") {
@@ -456,13 +479,10 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   return opts;
 }
 
-/**
- * `--asr openai` for the one hosted endpoint most people already have a key
- * for. Anything else is a URL and is passed through — a whisper server on the
- * LAN, a different vendor's OpenAI-compatible route, whatever it is.
- */
-export function expandAsr(value: string): string {
-  return value.trim().toLowerCase() === "openai" ? "https://api.openai.com/v1" : value;
+/** `modelpilot` or `local`, or undefined for anything else — a URL, `openai`, a typo. */
+export function parseAsr(value: string): "modelpilot" | "local" | undefined {
+  const v = value.trim().toLowerCase();
+  return v === "modelpilot" || v === "local" ? v : undefined;
 }
 
 export const HELP = `hearth — the TV agent, in a terminal
@@ -500,17 +520,15 @@ USAGE
 
 OPTIONS
   --platform mock|linux   which TV to drive (default: mock, or $TV_PLATFORM)
-  --llm <url>             OpenAI-compatible base URL (or $TV_AGENT_LLM)
-  --model <name>          model name (or $TV_AGENT_MODEL)
       --voice             listen on the microphone too (linux)
-      --asr <url>         OpenAI-compatible transcription base URL (or $TV_AGENT_ASR);
-                          \`openai\` means https://api.openai.com/v1 (key in $TV_AGENT_API_KEY)
-                          \`modelpilot\` means the ModelPilot of --modelpilot, with its own key, asked for a
-                          confidence: a spoken sentence changes the room only when it is vouched for
-      --asr-model <name>  transcription model (or $TV_AGENT_ASR_MODEL)
+      --asr <s>           modelpilot | local — who turns speech into text (or $TV_AGENT_ASR).
+                          modelpilot: the ModelPilot of --modelpilot, with its own key, asked for a confidence
+                          (a spoken sentence changes the room only when it is vouched for);
+                          local: the on-box sherpa-onnx recogniser, a fallback for a box with no network
+      --asr-model <name>  the recogniser ModelPilot is asked for (default auto; or $TV_AGENT_ASR_MODEL)
       --serve             keep listening until stopped, even with no terminal (a service)
       --leds              show each outcome on the APA102 status ring (linux)
-      --tts <s>           modelpilot | <url>: speak replies through that service, espeak-ng when it fails (or $HEARTH_TTS)
+      --tts modelpilot    speak replies through ModelPilot's synthesiser, espeak-ng when it fails (or $HEARTH_TTS)
       --trust-speech      act on a spoken sentence even when nothing vouches for the words (or $HEARTH_TRUST_SPEECH=1).
                           Default: a misheard-looking sentence changes nothing and is asked for again
       --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 5;
@@ -535,8 +553,8 @@ OPTIONS
       --room <mode>       demo|empty|stored — how the room is seeded (default: stored)
 
 SETUP OPTIONS
-      --asr <url>         remember this transcription endpoint
-      --llm <url>         remember this model endpoint (and --model)
+      --asr <s>           remember modelpilot | local as the recogniser
+      --tts modelpilot    remember that replies are spoken through ModelPilot
       --modelpilot <t>    remember which named ModelPilot to use (keys stay in the env file)
       --no-save           show what would be written, write nothing
 
@@ -551,24 +569,27 @@ REPORT OPTIONS
   -v, --version           print the version
 
 ENVIRONMENT
-  TV_AGENT_API_KEY        API key. Environment only — process arguments are
-                          visible to every user on the machine.
+  MODELPILOT_OFFICIAL_API_KEY, MODELPILOT_LOCAL_API_KEY
+                          the only credentials this box holds. Environment only — process
+                          arguments are visible to every user on the machine. ModelPilot keeps the
+                          model providers' keys; Hearth never sees them.
 
 NOTES
   Flags beat the environment, which beats ~/.config/hearth/config.json, which
   \`hearth setup\` writes — so after setup, plain \`hearth "mute"\` drives this box.
   Replies go to stdout, the tool trace to stderr, so \`hearth "…" | …\` pipes
-  the answer alone. With no --llm the built-in offline brain answers, which
-  understands a handful of commands and needs no network.
+  the answer alone. Every model call — conversation, planning, recognition,
+  speech — goes to ModelPilot. With no ModelPilot key the local skills still
+  act (volume, mute, power over CEC) and a question is answered with the fact
+  that nothing is configured to answer it.
 
 EXAMPLES
-  TV_AGENT_API_KEY=sk-… hearth --platform linux setup --asr openai
-  hearth --platform linux setup --asr http://192.168.1.104:9000/v1   # a whisper server on the LAN
+  hearth --platform linux setup --modelpilot official --asr modelpilot --tts modelpilot
+  hearth --platform linux setup --asr local        # recognition on this box, for a box with no network
   hearth "turn it down"              # after setup: no flags needed
   hearth --platform linux report --out docs/platform/reports/my-pi.md
   hearth "set volume to 30"
-  hearth --platform linux --voice --leds --wake hearth --asr http://192.168.1.104:9000/v1
+  hearth --platform linux --voice --leds --wake hearth --asr modelpilot
   hearth --platform linux "mute"
-  TV_AGENT_LLM=http://127.0.0.1:11434/v1 TV_AGENT_MODEL=llama3.2 hearth
   echo "what's the volume?" | hearth --json --yes
 `;

@@ -81,9 +81,9 @@ under-voltage), so they are slower than a cooled board would be, but not by
 anything like the factor of ten that separates Kokoro from usable.
 
 So on a Pi 3B, espeak-ng is the voice, and these are the ways to something better:
-a TTS server on another machine on the LAN (the same arrangement the recogniser's
-`--asr <url>` already uses, and the one OpenAI-compatible `/audio/speech` servers
-speak, which would also let one choose among their many voices), a Pi 4/5 where the
+ModelPilot's synthesiser (`--tts modelpilot`, the OpenAI-schema `/audio/speech` the
+router will serve, with its choice of voices — and since 2026-11-10 the only remote
+Hearth will speak through), a Pi 4/5 where the
 same models run several times faster, or a handful of fixed replies synthesised once
 and cached. `TtsChoice` (a voice name, a speed, a pitch) is the interface any of them
 would sit behind; nothing above it would change.

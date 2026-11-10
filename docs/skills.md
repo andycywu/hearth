@@ -131,7 +131,7 @@ pnpm dev
 That works with the **offline scripted brain** as well as a real model: the
 scripted brain only proposes `get_weather` when the host actually registered it,
 which is the same capability discipline the tools use for `has("media")`. With a
-real endpoint (`?llm=http://127.0.0.1:11434/v1&model=…`) the model decides on its
+real model (ModelPilot, `?modelpilot=enforce` with a key) the model decides on its
 own, and phrasings the pattern matcher can't parse start working too.
 
 Nothing in that tool is platform-specific, which is the whole point: bundle it

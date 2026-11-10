@@ -62,7 +62,7 @@ describe("remembering the detector", () => {
   });
 
   it("kwsEnv picks out only the detector's own variables", () => {
-    expect(kwsEnv({ ...ENV, TV_AGENT_API_KEY: "sk-secret", HOME: "/home/pi" })).toEqual(ENV);
+    expect(kwsEnv({ ...ENV, MODELPILOT_OFFICIAL_API_KEY: "mp-secret", HOME: "/home/pi" })).toEqual(ENV);
   });
 
   it("--wake-detector is validated and beats the environment and the config", () => {

@@ -158,7 +158,7 @@ the library ships for; nothing else in Hearth needs it, and a box without it **s
 falling back to sending everything. The pipeline keeps the recogniser idle until it fires, replays the last 800 ms into the voice
 detector (the model needs a little trailing audio before it is sure, so the person has usually begun the command — without the
 replay "hearth, turn it down" arrives as "it down"), then recognises one utterance and goes back to waiting. The recogniser is either
-the on-box model (`--asr local`, nothing leaves the box) or an OpenAI-schema endpoint (`--asr openai` / `--asr <url>`), and then:
+the on-box model (`--asr local`, nothing leaves the box) or ModelPilot (`--asr modelpilot` — the only hosted recogniser since 2026-11-10), and then:
 a recording shorter than 400 ms, or whose level never rose above the room (rms 0.01), is **not uploaded** and the trace says so.
 
 **Install** (about two and a half minutes of `pip`, 33 MB of model, on a Pi 3B):
@@ -170,7 +170,7 @@ curl -L -o m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/kws
 tar xjf m.tar.bz2
 
 export HEARTH_KWS_PYTHON=~/kws/venv/bin/python HEARTH_KWS_MODEL_PATH=~/kws/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
-hearth --platform linux setup --asr openai --wake-detector kws       # remembers all of it in config.json
+hearth --platform linux setup --asr modelpilot --wake-detector kws   # remembers all of it in config.json
 ```
 
 The keywords are the `--wake` words. An English word is looked up in the model's lexicon (`en.phone`) — "hearth" is there, as are
@@ -204,7 +204,7 @@ a fixed list of sentences are a smoke test, and the real one is V4c and V12.
 End to end on the Pi, through the real pipeline, with both names set: an 18 s recording of three Chinese sentences that were not for it
 and then 「爐火精靈，把音量調小一點」 — the detector fired once, on the Chinese word; the recogniser ran once. The on-box recogniser
 (the small bilingual zipformer) heard "精灵把音量" — it dropped "爐火" and the end of the command, which is the *recogniser's* accuracy, not
-the wake word's, and is V3 (hosted `--asr openai` reads Chinese far better, and is now only paid for after the word).
+the wake word's, and is V3 (a hosted recogniser — through ModelPilot, `--asr modelpilot` — reads Chinese far better, and is now only paid for after the word).
 Tuning is `HEARTH_KWS_THRESHOLD` (lower fires more easily; **leave it at the model's 0.25** — see below), `_SCORE`, `_CHUNK` (16, or 8
 for an earlier answer at more CPU) and `_PREROLL_MS`.
 

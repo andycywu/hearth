@@ -15,7 +15,7 @@
  *
  *   sdb connect <board-ip>:26101        # or plug in USB
  *   node tools/package-tizen.mjs --profile tizen-dev \
- *        --flags confirm=auto --flags "llm=http://<host>:8080/v1"
+ *        --flags confirm=auto          # the offline brain answers; ModelPilot only with a provisioned key
  *   tizen install -n tizen-app.wgt -- apps/tizen-app/Debug
  *
  * Note the flags go in at *package* time. Tizen's web runtime drops the query
@@ -271,13 +271,13 @@ try {
     } else if (results.errors?.length) {
       results.diagnosis = "the agent raised errors — treat this as a platform/transport problem, not the model";
     } else if (actual.length === 0) {
-      results.diagnosis = "no tool ran at all — check the model endpoint is reachable from the TV " +
-        "(config.xml needs an <access> origin, and connect-src must allow the host)";
+      results.diagnosis = "no tool ran at all — the offline brain should always propose one; if ModelPilot is on, " +
+        "check it is reachable from the TV (config.xml needs an <access> origin, and connect-src must allow the host)";
     } else if (actual.every((t) => expected.includes(t))) {
       results.diagnosis =
         "the tools that ran are legitimate but the sequence differs — usually the model, not the " +
         "device: small models skip the read-then-write and search-then-launch chains. Re-run " +
-        "against tools/mock-llm-server.mjs to confirm the platform is fine.";
+        "without a ModelPilot key so the offline brain answers, to confirm the platform is fine.";
     } else {
       results.diagnosis = "an unexpected tool ran — check the tool schemas the model is being given";
     }
