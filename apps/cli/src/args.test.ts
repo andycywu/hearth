@@ -192,3 +192,31 @@ describe("--serve and --asr local", () => {
     expect(parseArgs(["--voice", "--platform", "linux"], { TV_AGENT_ASR: "local" }).asrBaseUrl).toBe("local");
   });
 });
+
+describe("--mic-gain and --vad-threshold", () => {
+  it("take a whole number of dB and a fraction, from the flag or the environment, and refuse anything else", () => {
+    expect(parseArgs(["--mic-gain", "12"]).micGain).toBe(12);
+    expect(parseArgs(["--mic-gain", "12dB"]).micGain).toBe(12);
+    expect(parseArgs([], { HEARTH_MIC_GAIN: "6" }).micGain).toBe(6);
+    expect(parseArgs(["--mic-gain", "40"]).errors[0]).toMatch(/0 to 31/);
+    expect(parseArgs(["--mic-gain", "1.5"]).errors[0]).toMatch(/whole number/);
+    expect(parseArgs([]).micGain).toBeUndefined();
+    expect(parseArgs(["--vad-threshold", "0.06"]).vadThreshold).toBe(0.06);
+    expect(parseArgs([], { HEARTH_VAD_THRESHOLD: "0.004" }).vadThreshold).toBe(0.004);
+    expect(parseArgs(["--vad-threshold", "1"]).errors[0]).toMatch(/between 0 and 1/);
+    expect(parseArgs([], { HEARTH_VAD_THRESHOLD: "loud" }).warnings[0]).toMatch(/HEARTH_VAD_THRESHOLD/);
+  });
+
+  it("are remembered by the config, as the environment the next start reads", () => {
+    expect(configAsEnv({ micGain: 12, vadThreshold: 0.06 })).toMatchObject({ HEARTH_MIC_GAIN: "12", HEARTH_VAD_THRESHOLD: "0.06" });
+  });
+});
+
+describe("--tts-speed", () => {
+  it("is espeak-ng words per minute, 80 to 450, and the same number ModelPilot's pace is derived from", () => {
+    expect(parseArgs(["--tts-speed", "140"]).ttsSpeed).toBe(140);
+    expect(parseArgs([], { HEARTH_TTS_SPEED: "140" }).ttsSpeed).toBe(140);
+    expect(parseArgs(["--tts-speed", "40"]).errors[0]).toMatch(/80 to 450/);
+    expect(configAsEnv({ ttsSpeed: 140 })).toMatchObject({ HEARTH_TTS_SPEED: "140" });
+  });
+});

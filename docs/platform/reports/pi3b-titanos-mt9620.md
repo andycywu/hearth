@@ -154,3 +154,22 @@ Living Room
   the under-voltage of the morning persists through the reboot, so the power
   supply or cable is still the first thing to change before any timing is
   trusted. Nothing was sent to the television and nothing was spoken.
+- **2026-11-10, late afternoon, the owner at the Pi, the set's sound on headphones.** The first sentences from a
+  person. ModelPilot's two speech endpoints came up during the day (WAV speech; `verbose_json` transcription with a
+  confidence) and the Pi was switched to them. Three live runs and one recording, in order: (1) nothing heard in 150 s
+  — the ring at 5 % read as off and the owner was waiting for it; default now 20 %. (2) After a typed command the ring
+  stayed magenta: a typed turn never handed it back to listening; fixed. (3) The owner's 6 s recording, "hearth, turn
+  it down" at about 1 m: speech rms 0.005–0.010 over a floor of 0.001 at the HAT's boot-time PGA 0 dB; ModelPilot
+  heard **"Heart, turn it down."** (confidence 0.50; 0.52 when the file was amplified ×8); the keyword spotter never
+  fired on it at thresholds down to 0.05 — `HEARTH` is `HH AA1 R TH` in its lexicon — and fired at 3.3 s once
+  `heart` was a keyword, after which the agent set the set's volume 13 → 3 and read it back `verified`, spoken by
+  ModelPilot. (4) Live, PGA raised to 20 dB: two wakes at 39.7 s and 58.7 s, then a blue ring breathing for good —
+  the quiet floor (0.113 at 20 dB) sat above the voice detector's fixed 0.01, so the utterance never ended and
+  `stt_empty` was a silent event. Floors measured: 0.004 / 0.018 / 0.041 / 0.113 at PGA 0 / 6 / 12 / 20 dB. (5) Live
+  at PGA 12 dB with the bar at 0.06: wake at 89.0 s, ModelPilot heard "hearth it turn off" (the owner said "turn it
+  up"), the model proposed `cec_power_off_tv`, and the spoken-text gate refused it and asked again — the right
+  outcome for a mishearing, 10.5 s to the first spoken word, 19.6 s for the turn. `get_throttled` was `0x50000`
+  throughout. Settings now on the Pi: wake `hearth,heart,小爐小爐`, `--asr modelpilot --tts modelpilot`, ring 20 %,
+  PGA 12 dB and VAD 0.06 (both remembered by `hearth setup`, applied at every start), `--tts-speed 140` for the
+  owner. Two scripts in the Pi's `~/.local/bin`: `hearth-live`, `hat-check`. Still open: the Chinese sentence (not in
+  the recording), the spoken-text bar against real confidences, the power supply.

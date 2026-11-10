@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { isTvUnsupported } from "@hearthkit/platform-api";
 import {
-  createLinuxVoicePipeline, createOpenAiSpeechSynthesizer, createOpenAiTranscriber, detectVoice, type Transcriber,
+  createLinuxVoicePipeline, createOpenAiSpeechSynthesizer, createOpenAiTranscriber, detectVoice, speechRateFromWpm, type Transcriber,
   type TranscriptResult,
   rmsOfWav,
 } from "./voice.js";
@@ -285,6 +285,19 @@ describe("speech from a service, espeak-ng when it fails", () => {
     expect(url).toBe("http://mp/v1/audio/speech");
     expect(JSON.parse(String(init.body))).toMatchObject({ input: "已切到 HDMI 3", response_format: "wav", model: "auto" });
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer k");
+    // No pace asked for: none sent, the service's own default stands.
+    expect(JSON.parse(String(init.body))).not.toHaveProperty("speed");
+  });
+
+  it("asks the service for the pace the one speed setting means, in the schema's multiple", async () => {
+    const fetchImpl = vi.fn(async () => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } })) as unknown as typeof fetch;
+    await createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl, speed: speechRateFromWpm(140) })("slower, please");
+    const [, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(JSON.parse(String(init.body)).speed).toBe(0.8);
+    // 175 wpm is espeak-ng's default and the service's 1.0; the schema's floor and ceiling are not exceeded.
+    expect(speechRateFromWpm(175)).toBe(1);
+    expect(speechRateFromWpm(80)).toBe(0.46);
+    expect(speechRateFromWpm(1000)).toBe(4);
   });
 
   it("refuses a 200 that is not a WAV, rather than playing noise and calling it speech", async () => {

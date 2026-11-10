@@ -112,8 +112,13 @@ export interface CliOptions {
   /** The voice replies are spoken in (`HEARTH_TTS_VOICE`, `_SPEED`, `_PITCH`; the lab's Voice tab writes them to the config). */
   ttsVoice?: string;
   ttsSpeed?: number;
-  /** `--led-brightness`: the status ring's brightness, percent of its built-in levels (1-100). Default 5 (ring-brightness.ts). */
+  /** `--led-brightness`: the status ring's brightness, percent of its built-in levels (1-100). Default 20 (ring-brightness.ts). */
   ledBrightness?: number;
+  /** `--tts-speed <wpm>`: how fast replies are spoken, in espeak-ng words per minute (80-450, default 175); ModelPilot's voice is asked for the same pace. */
+  /** `--mic-gain <dB>`: the microphone's analogue gain, set at start and read back (ReSpeaker 4-Mic, 0-31). Absent: left as the box has it. */
+  micGain?: number;
+  /** `--vad-threshold <x>`: the energy VAD's bar, rms as a fraction of full scale (0 < x < 1). Absent: the VAD's default. */
+  vadThreshold?: number;
   /** `--trust-speech`: act on whatever the recogniser heard, vouched for or not (spoken-guess.ts). Off by default. */
   trustSpeech?: boolean;
   /** `--tts modelpilot`: replies are spoken by ModelPilot's synthesiser, espeak-ng when it fails (speech-service.ts). */
@@ -231,6 +236,16 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (Number.isFinite(n) && n >= 1 && n <= 100) opts.ledBrightness = n;
     else opts.warnings.push(`HEARTH_LED_BRIGHTNESS must be a percent from 1 to 100 (got "${env.HEARTH_LED_BRIGHTNESS}") — ignored`);
   }
+  if (env.HEARTH_MIC_GAIN) {
+    const n = Number(env.HEARTH_MIC_GAIN);
+    if (Number.isInteger(n) && n >= 0 && n <= 31) opts.micGain = n;
+    else opts.warnings.push(`HEARTH_MIC_GAIN must be a whole number of dB from 0 to 31 (got "${env.HEARTH_MIC_GAIN}") — ignored`);
+  }
+  if (env.HEARTH_VAD_THRESHOLD) {
+    const x = Number(env.HEARTH_VAD_THRESHOLD);
+    if (Number.isFinite(x) && x > 0 && x < 1) opts.vadThreshold = x;
+    else opts.warnings.push(`HEARTH_VAD_THRESHOLD must be a fraction of full scale between 0 and 1 (got "${env.HEARTH_VAD_THRESHOLD}") — ignored`);
+  }
   if (env.HEARTH_WAKE) opts.wakeWord = env.HEARTH_WAKE;
   if (env.HEARTH_WAKE_DETECTOR) {
     const d = env.HEARTH_WAKE_DETECTOR.trim().toLowerCase();
@@ -293,6 +308,30 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const n = Number(v.replace(/%$/, ""));
         if (Number.isFinite(n) && n >= 1 && n <= 100) opts.ledBrightness = n;
         else opts.errors.push(`--led-brightness must be a percent from 1 to 100 (got "${v}")`);
+        break;
+      }
+      case "--tts-speed": {
+        const v = takeValue("--tts-speed");
+        if (v === undefined) break;
+        const n = Number(v);
+        if (Number.isFinite(n) && n >= 80 && n <= 450) opts.ttsSpeed = Math.round(n);
+        else opts.errors.push(`--tts-speed must be 80 to 450 words per minute (got "${v}"; 175 is normal, 140 is unhurried)`);
+        break;
+      }
+      case "--mic-gain": {
+        const v = takeValue("--mic-gain");
+        if (v === undefined) break;
+        const n = Number(v.replace(/\s*db$/i, ""));
+        if (Number.isInteger(n) && n >= 0 && n <= 31) opts.micGain = n;
+        else opts.errors.push(`--mic-gain must be a whole number of dB from 0 to 31 (got "${v}")`);
+        break;
+      }
+      case "--vad-threshold": {
+        const v = takeValue("--vad-threshold");
+        if (v === undefined) break;
+        const x = Number(v);
+        if (Number.isFinite(x) && x > 0 && x < 1) opts.vadThreshold = x;
+        else opts.errors.push(`--vad-threshold must be a fraction of full scale between 0 and 1 (got "${v}")`);
         break;
       }
       case "--wake": { const v = takeValue("--wake"); if (v !== undefined) opts.wakeWord = v.trim() || undefined; break; }
@@ -535,7 +574,14 @@ OPTIONS
       --tts modelpilot    speak replies through ModelPilot's synthesiser, espeak-ng when it fails (or $HEARTH_TTS)
       --trust-speech      act on a spoken sentence even when nothing vouches for the words (or $HEARTH_TRUST_SPEECH=1).
                           Default: a misheard-looking sentence changes nothing and is asked for again
-      --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 5;
+      --tts-speed <wpm>   how fast replies are spoken: espeak-ng words per minute, 80-450 (or $HEARTH_TTS_SPEED).
+                          175 is normal; 140 is unhurried, for a listener in a second language. ModelPilot's
+                          voice is asked for the same pace
+      --mic-gain <dB>     the microphone's analogue gain, set at start and read back (ReSpeaker 4-Mic, 0-31; or
+                          $HEARTH_MIC_GAIN). The HAT comes up at 0 dB every boot; measured 12 on 2026-11-10
+      --vad-threshold <x> the voice detector's bar, rms as a fraction of full scale (or $HEARTH_VAD_THRESHOLD).
+                          Default 0.01; set it between the room's quiet floor and speech (V1 in VOICE_TEST_PLAN.md)
+      --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 20;
                           "make your lights brighter" changes it too, and keeps it
       --wake <word>       act only on what is said after this word is heard;
                           everything else is transcribed and dropped

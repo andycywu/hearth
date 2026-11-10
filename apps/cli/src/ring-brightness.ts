@@ -12,8 +12,12 @@ import { defineTool, type Tool } from "@hearthkit/core";
 import type { StatusRing } from "@hearthkit/adapter-linux";
 import { loadConfig, saveConfig } from "./config.js";
 
-/** Percent of the ring's built-in levels. Chosen with the owner watching the ring at 10, 25 and 75 (2026-11-04). */
-export const DEFAULT_LED_BRIGHTNESS = 5;
+/**
+ * Percent of the ring's built-in levels. 5 was chosen with the owner watching the ring at 10, 25 and 75 in the evening
+ * (2026-11-04); on 2026-11-10, in a lit office by day, 5 read as no light at all while the box was listening, and the
+ * owner set 20 as the default. A dark room says "make your lights dimmer" and keeps it.
+ */
+export const DEFAULT_LED_BRIGHTNESS = 20;
 
 export interface RingBrightnessDeps {
   /** Make the new percent the one the next start uses. Defaults to `ledBrightness` in ~/.config/hearth/config.json. */

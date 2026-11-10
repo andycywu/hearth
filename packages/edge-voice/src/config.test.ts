@@ -43,3 +43,13 @@ describe("resolveEdgeVoiceConfig", () => {
     expect(config.sttModelPath).toBeUndefined();
   });
 });
+
+describe("HEARTH_VAD_THRESHOLD", () => {
+  it("is a fraction of full scale, absent by default, and refused outside (0, 1)", () => {
+    expect(resolveEdgeVoiceConfig({}).config.vadThreshold).toBeUndefined();
+    expect(resolveEdgeVoiceConfig({ HEARTH_VAD_THRESHOLD: "0.02" }).config.vadThreshold).toBe(0.02);
+    const bad = resolveEdgeVoiceConfig({ HEARTH_VAD_THRESHOLD: "3" });
+    expect(bad.config.vadThreshold).toBeUndefined();
+    expect(bad.warnings.join(" ")).toMatch(/HEARTH_VAD_THRESHOLD/);
+  });
+});

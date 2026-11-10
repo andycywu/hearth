@@ -229,6 +229,10 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     ...(heard.capture && asr && !keyMissing && (!local || localReady) ? { wakeWord: opts.wakeWord ?? previous.wakeWord ?? "hearth" } : {}),
     ...(opts.modelpilot ? { modelpilot: opts.modelpilot } : {}),
     ...(opts.ttsService ? { tts: opts.ttsService } : {}),
+    // Measured numbers for this room and this HAT: set once from a session like 2026-11-10's, applied at every start.
+    ...(opts.micGain !== undefined ? { micGain: opts.micGain } : {}),
+    ...(opts.ttsSpeed !== undefined ? { ttsSpeed: opts.ttsSpeed } : {}),
+    ...(opts.vadThreshold !== undefined ? { vadThreshold: opts.vadThreshold } : {}),
     // `kws` only when it can actually start; a request that cannot be honoured leaves what was there alone and says so above.
     ...(wantKws && kwsConfig ? { wakeDetector: "kws" as const, kws: kwsConfig } : opts.wakeDetector === "transcript" ? { wakeDetector: "transcript" as const } : {}),
     writtenBy: `hearth setup, Node ${node}`,

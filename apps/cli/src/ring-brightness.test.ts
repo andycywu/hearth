@@ -31,7 +31,7 @@ function asks(name: string, args: Record<string, unknown>, seen: CompletionReque
 
 describe("the ring's brightness, by asking", () => {
   it("defaults to 5% of the built-in levels", () => {
-    expect(DEFAULT_LED_BRIGHTNESS).toBe(5);
+    expect(DEFAULT_LED_BRIGHTNESS).toBe(20);
   });
 
   it("sets it, keeps it for the next start, and says it was written, not read back", async () => {

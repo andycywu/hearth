@@ -154,6 +154,7 @@ function activeInterfaces(): string[] {
 }
 
 export { systemRunner, type Runner, type RunResult } from "./run.js";
+export { applyCaptureGain, type CaptureGainResult } from "./mic-gain.js";
 export { describeHost, socFrom, type HostIdentity, type FileReader } from "./host.js";
 export { readHostStatus, type HostStatus, type PowerStatus, type HostStatusDeps } from "./host-status.js";
 export {
@@ -166,6 +167,7 @@ export {
 } from "./leds.js";
 export {
   createLinuxVoicePipeline, createOpenAiTranscriber, createOpenAiSpeechSynthesizer, detectVoice, rmsOfWav, PROBE_SECONDS,
+  speechRateFromWpm, ESPEAK_DEFAULT_WPM,
   type VoiceDetection, type DetectVoiceOptions,
   type Transcriber, type CaptureFormat, type SpeechListener, type LinuxVoiceOptions, type OpenAiTranscriberOptions,
   type OpenAiSpeechOptions, type SpeechSynthesizer, type TranscriptResult,

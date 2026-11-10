@@ -48,6 +48,10 @@ export interface HearthConfig {
   ttsSpeed?: number;
   /** The status ring's brightness, percent of its built-in levels. */
   ledBrightness?: number;
+  /** The microphone's analogue gain in dB (ReSpeaker 4-Mic ADC PGA, 0–31), set at every start and read back. */
+  micGain?: number;
+  /** The energy VAD's bar, rms as a fraction of full scale, measured for this room (`V1`). */
+  vadThreshold?: number;
   /** `modelpilot`: replies are spoken through ModelPilot (`--tts`). */
   tts?: string;
   ttsPitch?: number;
@@ -102,6 +106,8 @@ export function configAsEnv(config: HearthConfig): Record<string, string> {
   if (config.ttsSpeed !== undefined) env.HEARTH_TTS_SPEED = String(config.ttsSpeed);
   if (config.tts) env.HEARTH_TTS = config.tts;
   if (config.ledBrightness !== undefined) env.HEARTH_LED_BRIGHTNESS = String(config.ledBrightness);
+  if (config.micGain !== undefined) env.HEARTH_MIC_GAIN = String(config.micGain);
+  if (config.vadThreshold !== undefined) env.HEARTH_VAD_THRESHOLD = String(config.vadThreshold);
   if (config.ttsPitch !== undefined) env.HEARTH_TTS_PITCH = String(config.ttsPitch);
   return env;
 }

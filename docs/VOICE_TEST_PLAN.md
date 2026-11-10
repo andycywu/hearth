@@ -230,11 +230,11 @@ Copy this table into [`platform/reports/pi3b-titanos-mt9620.md`](platform/report
 
 | Test | Date | Verdict | The number seen / what was heard |
 |---|---|---|---|
-| V1 silence gate | | | quiet rms: · speech rms: |
+| V1 silence gate | 2026-11-10 | measured | quiet rms: 0.004 (PGA 0 dB) · 0.018 (6) · 0.041 (12) · 0.113 (20); speech rms at 1 m, PGA 0 dB: 0.005–0.010. Bar set per box: `--vad-threshold 0.06` at 12 dB |
 | V2 recordings | | | |
 | V3 accuracy, hosted | | | error rate: · latency: |
 | V3 accuracy, on the box | | | error rate: · latency: · RSS: |
-| V4 wake word spelling | | | heard as: |
+| V4 wake word spelling | 2026-11-10 | heard | heard as: "Heart" (ModelPilot, whisper-large-v3-turbo, confidence 0.50–0.52); the keyword spotter needs `heart` as a keyword — `HEARTH` is `HH AA1 R TH` in its lexicon and the owner says `HH AA1 R T` |
 | V5 volume | | | speech end → sound: |
 | V6 television power | | | off: · on: |
 | V7 question | | | speech end → sound: |

@@ -27,6 +27,45 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The afternoon in the room, 2026-11-10: the first sentence from a person.** With the owner at the Pi and the
+  television's sound on headphones, the chain ran end to end on the owner's own voice for the first time — keyword
+  spotter → ModelPilot recognition → agent → the set's volume 13 → 3, read back `verified` → ModelPilot speech — and
+  everything it took to get there is now in the code rather than in a shell history:
+  - **ModelPilot's speech endpoints are live** (`/v1/audio/speech` answers 16-bit mono 24 kHz WAV;
+    `/v1/audio/transcriptions` answers `verbose_json` with a confidence, `cf-whisper-large-v3-turbo`), so the Pi is
+    configured `--asr modelpilot --tts modelpilot`. The on-box recogniser remains the no-network fallback.
+  - **"hearth" is heard as "heart".** The keyword model's lexicon has `HEARTH` as `HH AA1 R TH` and the owner says
+    `HH AA1 R T`; the recogniser hears "Heart" too. The spotter never fired on the owner's recording at any threshold
+    until `heart` was added as a keyword, and then it fired at 3.3 s. The Pi's wake word is `hearth,heart,小爐小爐`.
+    V4, filled in.
+  - **The microphone's analogue gain** decides whether the spotter can hear at all: the owner's voice at one metre
+    through the ReSpeaker at its boot-time 0 dB was rms 0.005–0.010, and the spotter needed eight times that. The gain
+    is forgotten at every boot, so `--mic-gain <dB>` / `micGain` sets it at start through `amixer` and reports the
+    read-back (`applyCaptureGain`; `unsupported` on any other HAT, `failed` on a channel that reads back differently).
+    Measured floors in the office: 0.004 at 0 dB, 0.018 at 6, 0.041 at 12, 0.113 at 20. V1, filled in.
+  - **The voice detector's bar follows the gain.** At 20 dB the quiet floor sat on the energy VAD's fixed 0.01, the
+    utterance after the wake word never ended, and the ring breathed blue for good with nothing recognised — the second
+    live run. `HEARTH_VAD_THRESHOLD` / `--vad-threshold` / `vadThreshold` makes the bar a measured number per box; the
+    Pi runs 12 dB and 0.06.
+  - **The terminal says what happened in words.** `wake word at 89.0 s — now listening for the command`, and after it
+    either the transcript or `after the wake word: N s of audio, nothing recognised` — the `stt_empty` event used to be
+    silent, which is why the second run looked like a hang. `pipeline_started` is a sentence too, not JSON.
+  - **A typed turn hands the ring back to listening.** After a keyboard command the ring stayed on the turn's last
+    colour and the box looked deaf; now it returns to blue once an outcome's hold is over.
+  - **The ring's default brightness is 20 %** (was 5, chosen in an evening; by day it read as off).
+  - **`--tts-speed <wpm>`** slows the reply for a listener in a second language: espeak-ng's words per minute, and
+    ModelPilot's voice is asked for the same pace as a multiple of its normal rate (140 wpm → 0.8). One setting, both
+    engines; `hearth setup` remembers it.
+  - Two helper scripts live on the Pi, outside the repository: `hearth-live [seconds]` starts the loop by hand with
+    everything set, `hat-check` asks the ReSpeaker four questions (codec on I2C, register failures since boot, four
+    channels capturing, the ring's SPI) when the HAT seems loose. The second found that this driver prints
+    `no PCM clock` and `scheduling while atomic` at every capture start and stop even when audio comes back, so those
+    are noted, not failed.
+  What is still open from the session: the spoken-text bar (0.8) against real confidences (0.50–0.68 on the owner's
+  clips — the gate refused "hearth it turn off" correctly, and would also refuse a correct sentence at 0.6), the
+  11–14 s from speech to reply on an under-voltage Pi 3B, and the Chinese sentence, which the owner's recording did
+  not contain. 1353 tests.
+
 - **The microphone has to record a frame before it counts.** `detectVoice` takes a `probeDevice` and captures one
   second from it (`arecord -D default -f S16_LE -r 16000 -c 1 -d 1`); a card that is listed and returns no audio is
   reported with the kernel's words — `a card is listed, but a 1 s capture from "default" failed: arecord: pcm_read:2221:

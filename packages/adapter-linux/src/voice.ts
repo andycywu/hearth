@@ -455,9 +455,23 @@ export interface OpenAiSpeechOptions {
   apiKey?: string;
   model?: string;
   voice?: string;
+  /**
+   * Pace, as a multiple of the voice's normal rate (0.25–4.0, the OpenAI schema's range). Hearth derives it from the
+   * one speed setting it has — espeak-ng's words per minute over its default 175 — so `ttsSpeed: 140` slows both
+   * engines the same way. Asked for by the owner on 2026-11-10: a reply at full pace is hard for a non-native listener.
+   */
+  speed?: number;
   /** Give up on a service that has not answered by then, and let espeak-ng say it. Default 8000 ms. */
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+}
+
+/** espeak-ng's default words per minute: the unit the config's `ttsSpeed` is in. */
+export const ESPEAK_DEFAULT_WPM = 175;
+
+/** espeak-ng words per minute → the service's rate multiple, clamped to what the schema allows. */
+export function speechRateFromWpm(wpm: number): number {
+  return Math.min(4, Math.max(0.25, Math.round((wpm / ESPEAK_DEFAULT_WPM) * 100) / 100));
 }
 
 /**
@@ -472,7 +486,10 @@ export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): Speech
     const res = await doFetch(`${base}/audio/speech`, {
       method: "POST",
       headers: { "content-type": "application/json", ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) },
-      body: JSON.stringify({ model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav" }),
+      body: JSON.stringify({
+        model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav",
+        ...(opts.speed !== undefined ? { speed: opts.speed } : {}),
+      }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
     });
     if (!res.ok) throw new Error(`speech failed: ${res.status} ${(await res.text()).slice(0, 200)}`);

@@ -27,7 +27,7 @@ import type { KwsSettings } from "./kws-config.js";
 import { ringForPipelineEvent } from "./voice-ring.js";
 
 /** Events that move the ring and have nothing to say in a terminal. */
-const QUIET_EVENTS: ReadonlySet<string> = new Set(["stt_partial", "stt_empty", "speech_started", "speech_ended", "pipeline_loading"]);
+const QUIET_EVENTS: ReadonlySet<string> = new Set(["stt_partial", "speech_started", "speech_ended", "pipeline_loading"]);
 
 export interface LocalListener {
   listener: SpeechListener;
@@ -94,7 +94,7 @@ export async function createLocalListener(
   if (fromFile) io.err(`hearth: listening to ${config.audioDevice.slice("file:".length)}, not a microphone\n`);
   const pipeline = createPipeline({
     input: gated, stt: engine,
-    ...(config.vadEnabled ? { vad: createEnergyVad({ format }) } : {}),
+    ...(config.vadEnabled ? { vad: createEnergyVad({ format, ...(config.vadThreshold !== undefined ? { threshold: config.vadThreshold } : {}) }) } : {}),
     ...(wake ? { wake } : {}),
     rssMb: () => Math.round(process.memoryUsage.rss() / 1048576),
     log: (e: LogEvent) => {
@@ -104,6 +104,11 @@ export async function createLocalListener(
       if (state) void opts.ring?.show(state).catch(() => { /* a ring that cannot be written must not stop listening */ });
       if (opts.quiet) return;
       if (QUIET_EVENTS.has(e.event)) return;
+      // Said in words, not JSON: after the wake word a person is waiting, and "nothing came back" is the one thing
+      // they need to see (2026-11-10: two wakes, a blue light, silence, and not a line to say why).
+      if (e.event === "pipeline_started") { io.err(`hearth: listening — wake word ${String(e.wake ?? "none")}, recogniser ${String(e.backend)}\n`); return; }
+      if (e.event === "wake") { io.err(`  🎤 (wake word at ${(Number(e.at_ms) / 1000).toFixed(1)} s — now listening for the command)\n`); return; }
+      if (e.event === "stt_empty") { io.err(`  🎤 (after the wake word: ${(Number(e.audio_duration_ms) / 1000).toFixed(1)} s of audio, nothing recognised)\n`); return; }
       io.err(JSON.stringify(e) + "\n");
     },
   });

@@ -15,6 +15,8 @@ export interface EdgeVoiceConfig {
   wakeWordEnabled: boolean;
   wakeWord: string;
   vadEnabled: boolean;
+  /** The energy VAD's threshold, rms as a fraction of full scale. Undefined: the VAD's own default (0.01). */
+  vadThreshold?: number;
   /** `sherpa` today; the backend registry decides what else is valid. */
   sttBackend: string;
   /** Directory (or file) the backend loads its model from. */
@@ -71,6 +73,18 @@ export function resolveEdgeVoiceConfig(
     return fallback;
   };
 
+  // Measured on the living-room Pi: the quiet floor moves with the HAT's analogue gain (0.001 at PGA 0 dB, about
+  // 0.01 at 20 dB on 2026-11-10), and a floor at the threshold is a voice detector that never hears silence — the
+  // utterance after the wake word never ends and nothing is ever recognised. So the bar has to be settable per box.
+  let vadThreshold: number | undefined;
+  {
+    const raw = env.HEARTH_VAD_THRESHOLD?.trim();
+    if (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0 && n < 1) vadThreshold = n;
+      else warnings.push(`HEARTH_VAD_THRESHOLD=${JSON.stringify(raw)} is not a fraction of full scale between 0 and 1; using the default`);
+    }
+  }
   const level = str("HEARTH_LOG_LEVEL", base.logLevel).toLowerCase();
   const logLevel = (LEVELS as readonly string[]).includes(level) ? (level as EdgeVoiceConfig["logLevel"]) : base.logLevel;
   if (logLevel !== level) warnings.push(`HEARTH_LOG_LEVEL=${JSON.stringify(level)} is not one of ${LEVELS.join("/")}; using ${base.logLevel}`);
@@ -85,6 +99,7 @@ export function resolveEdgeVoiceConfig(
       wakeWordEnabled: bool("HEARTH_WAKE_WORD_ENABLED", base.wakeWordEnabled),
       wakeWord: str("HEARTH_WAKE_WORD", base.wakeWord),
       vadEnabled: bool("HEARTH_VAD_ENABLED", base.vadEnabled),
+      ...(vadThreshold !== undefined ? { vadThreshold } : {}),
       sttBackend: str("HEARTH_STT_BACKEND", base.sttBackend).toLowerCase(),
       sttModelPath: optStr("HEARTH_STT_MODEL_PATH", base.sttModelPath),
       sttLanguage: optStr("HEARTH_STT_LANGUAGE", base.sttLanguage),

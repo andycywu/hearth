@@ -136,6 +136,15 @@ async function main(): Promise<number> {
 `);
   }
 
+  // The microphone's analogue gain, before anything listens through it. The HAT forgets it at every boot, so the
+  // config remembers it and the start applies it — and reports the chip's read-back, not the request.
+  if (opts.platform === "linux" && opts.micGain !== undefined) {
+    const { applyCaptureGain, systemRunner } = await import("@hearthkit/adapter-linux");
+    const gain = await applyCaptureGain(systemRunner(), opts.micGain);
+    if (!opts.quiet && !opts.json) stderr.write(`hearth: microphone gain ${gain.status} — ${gain.detail}\n`);
+  }
+  if (opts.vadThreshold !== undefined) settings.HEARTH_VAD_THRESHOLD = String(opts.vadThreshold);   // a flag beats the config's copy
+
   let local: LocalListener | undefined;
   // How a turn is going, told to a television module that shows it (`onVoice`); bound once the module is loaded.
   let tell: ((event: VoiceEvent) => void) | undefined;
@@ -329,6 +338,11 @@ async function main(): Promise<number> {
     } finally {
       spokenNow = undefined;
       tell?.({ kind: "idle" });
+      // A typed turn while the microphone is open: the voice loop is still inside its listen and will not repaint the
+      // ring, so the last colour of the turn (magenta "speaking", most often) stayed up for good and the box looked
+      // like it had stopped listening (owner, 2026-11-10). An outcome colour keeps its hold; the ring goes back to
+      // listening after it.
+      if (!from?.spoken && spoken && ring) await ring.show("listening").catch(() => {});
     }
   };
 
@@ -444,6 +458,7 @@ async function openPlatform(
     // is the only way `init()` goes looking for arecord and espeak-ng, and the
     // first Pi report said "voice unsupported" about a box with both.
     const wantVoice = opts.voice || opts.report;
+    const spokenTts = ttsOptions(linux, opts);   // voice, words per minute, pitch — espeak-ng's units; ModelPilot's pace is derived from the speed
     const platform = linux.createLinuxAdapter({
       ...(wantVoice
         ? {
@@ -457,13 +472,15 @@ async function openPlatform(
               // `unsupported` for listening rather than recording audio it has
               // no way to read. `parseArgs` has already said so out loud.
               ...(local ? { listener: local.listener } : {}),
-              ...ttsOptions(linux, opts),
+              ...spokenTts,
               ...(speech.transcriber && !local ? { transcribe: linux.createOpenAiTranscriber(speech.transcriber) } : {}),
               ...(speech.speaker
                 ? {
                     synthesize: linux.createOpenAiSpeechSynthesizer({
                       baseUrl: speech.speaker.baseUrl,
                       ...(speech.speaker.apiKey ? { apiKey: speech.speaker.apiKey } : {}),
+                      // The same pace as espeak-ng gets: one setting, two engines.
+                      ...(spokenTts.speed !== undefined ? { speed: linux.speechRateFromWpm(spokenTts.speed) } : {}),
                     }),
                     onSpeechFallback: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (espeak-ng instead: ${reason})
 `); },

@@ -80,6 +80,8 @@ warning and falls back.
 | `HEARTH_AUDIO_PREPROCESSING_ENABLED` | `false` | no backend yet |
 | `HEARTH_WAKE_WORD_ENABLED` / `HEARTH_WAKE_WORD` | `false` / `hearth` | no detector yet |
 | `HEARTH_VAD_ENABLED` | `true` | off feeds the raw stream to a streaming engine |
+| `HEARTH_MIC_GAIN` | unset | the ReSpeaker 4-Mic's analogue gain in dB (0–31), set by `hearth` at every start and read back; the HAT boots at 0 dB and forgets `amixer`. `hearth setup --mic-gain 12` remembers it |
+| `HEARTH_VAD_THRESHOLD` | `0.01` | the energy VAD's bar, rms as a fraction of full scale. The quiet floor moves with the ReSpeaker's analogue gain (0.001 at PGA 0 dB, ~0.01 at 20 dB); a floor at the bar is a detector that never hears silence, so measure the room (`V1`) and set it between the floor and speech |
 | `HEARTH_STT_BACKEND` | `sherpa` | |
 | `HEARTH_STT_MODEL_PATH` | — | unpacked sherpa-onnx *transducer* model directory |
 | `HEARTH_STT_RUNTIME_PATH` | — | unpacked sherpa-onnx release (has `bin/` and `lib/`) |
