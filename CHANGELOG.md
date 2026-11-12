@@ -47,6 +47,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   answers a gated step for the bench, which is how it also became plain that **nothing can say yes by voice**: an
   input switch asked for at the microphone is declined every time, because the confirmation has no spoken path.
   That is the next thing to build. 1360 tests.
+- **A recogniser reciting its prompt is nothing heard.** The same day's second replay — 7 of 10 not failed, 6 read
+  back `verified`, up from 4 — found the cost of the new `mute` skill within the hour: for the short clip
+  "小爐小爐，音量調到二十" the service returned the prompt's own vocabulary, `小爐 音量 靜音 Netflix`, and the recital now
+  matched a skill and muted the television. Two changes, either of which would have stopped it: a transcript whose
+  every word comes from the prompt (two words or more) is returned as empty and reported to nobody (`isPromptEcho`),
+  and the prompt carries names only — the wake words, HDMI, Netflix, YouTube — never a word that is itself a command.
+  `笑聲疑點` joins `笑聲一點` as a measured spelling of `小聲一點`. Open from that run: "切到 HDMI 3" answered `Done` and
+  the replay read HDMI 4 a moment later, where the English sentence verified. 1362 tests.
 
 - **The afternoon in the room, 2026-11-10: the first sentence from a person.** With the owner at the Pi and the
   television's sound on headphones, the chain ran end to end on the owner's own voice for the first time — keyword

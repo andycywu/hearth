@@ -49,5 +49,7 @@ export function resolveSpeechService(
 /** Words a recogniser should lean towards in this room. */
 export function recognitionPrompt(wakeWords: string | undefined): string {
   const words = (wakeWords ?? "hearth").split(",").map((w) => w.trim()).filter(Boolean);
-  return [...words, "HDMI", "音量", "靜音", "Netflix", "YouTube"].join(" ");
+  // Names only — never a word that is itself a command. "音量" and "靜音" were here until 2026-11-12, when the
+  // recogniser recited the prompt on a short clip and the recital matched the mute skill.
+  return [...words, "HDMI", "Netflix", "YouTube"].join(" ");
 }

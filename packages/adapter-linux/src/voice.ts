@@ -429,6 +429,10 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     if (typeof body.text !== "string") {
       throw new Error("transcription endpoint returned no text field");
     }
+    // The prompt, said back. On a short clip a Whisper-family recogniser can answer with the prompt's own vocabulary
+    // instead of the audio: on 2026-11-12 "小爐小爐，音量調到二十" came back as "小爐 音量 靜音 Netflix" — every word from
+    // the prompt — and, once 靜音 was a skill, muted the television. That is not a transcript; it is nothing heard.
+    if (opts.prompt && isPromptEcho(body.text, opts.prompt)) return "";
     const c = body.confidence;
     opts.onResult?.({
       text: body.text,
@@ -439,6 +443,17 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     });
     return body.text;
   };
+}
+
+/**
+ * True when every word of a transcript is taken from the prompt and there are at least two of them — the recogniser
+ * reciting its hint. A single word is left alone ("hearth" alone is a real thing to say), and so is anything with one
+ * word the prompt did not contain.
+ */
+export function isPromptEcho(text: string, prompt: string): boolean {
+  const words = text.toLowerCase().split(/[\s,，、。.!?！？;；:：]+/).filter(Boolean);
+  const hint = prompt.toLowerCase();
+  return words.length >= 2 && words.every((w) => hint.includes(w));
 }
 
 export interface TranscriptResult {

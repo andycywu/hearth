@@ -35,7 +35,7 @@ describe("resolveSpeechService", () => {
   });
 
   it("leans recognition towards the wake words and the room's words", () => {
-    expect(recognitionPrompt("hearth,小爐小爐")).toBe("hearth 小爐小爐 HDMI 音量 靜音 Netflix YouTube");
+    expect(recognitionPrompt("hearth,小爐小爐")).toBe("hearth 小爐小爐 HDMI Netflix YouTube");
   });
 });
 

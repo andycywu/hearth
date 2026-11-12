@@ -167,7 +167,7 @@ export {
 } from "./leds.js";
 export {
   createLinuxVoicePipeline, createOpenAiTranscriber, createOpenAiSpeechSynthesizer, detectVoice, rmsOfWav, PROBE_SECONDS,
-  speechRateFromWpm, ESPEAK_DEFAULT_WPM,
+  speechRateFromWpm, ESPEAK_DEFAULT_WPM, isPromptEcho,
   type VoiceDetection, type DetectVoiceOptions,
   type Transcriber, type CaptureFormat, type SpeechListener, type LinuxVoiceOptions, type OpenAiTranscriberOptions,
   type OpenAiSpeechOptions, type SpeechSynthesizer, type TranscriptResult,

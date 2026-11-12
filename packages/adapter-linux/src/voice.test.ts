@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { isTvUnsupported } from "@hearthkit/platform-api";
 import {
-  createLinuxVoicePipeline, createOpenAiSpeechSynthesizer, createOpenAiTranscriber, detectVoice, speechRateFromWpm, type Transcriber,
+  createLinuxVoicePipeline, createOpenAiSpeechSynthesizer, createOpenAiTranscriber, detectVoice, isPromptEcho, speechRateFromWpm, type Transcriber,
   type TranscriptResult,
   rmsOfWav,
 } from "./voice.js";
@@ -400,5 +400,28 @@ describe("the silence gate", () => {
     });
     await off.startListening();
     expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a recogniser reciting its prompt", () => {
+  const prompt = "hearth heart 小爐小爐 HDMI 音量 靜音 Netflix YouTube";
+
+  it("is recognised as nothing heard, not as a sentence", () => {
+    // What ModelPilot returned for "小爐小爐，音量調到二十" after the wake word, 2026-11-12.
+    expect(isPromptEcho("小爐 音量 靜音 Netflix", prompt)).toBe(true);
+    expect(isPromptEcho("Hearth HDMI Netflix.", prompt)).toBe(true);
+    // Real sentences share words with the prompt and are not it.
+    expect(isPromptEcho("小爐小爐靜音", prompt)).toBe(false);
+    expect(isPromptEcho("小爐切到 HDMI 3", prompt)).toBe(false);
+    expect(isPromptEcho("Hearth, turn it down", prompt)).toBe(false);
+    expect(isPromptEcho("hearth", prompt)).toBe(false);
+  });
+
+  it("comes out of the transcriber as an empty transcript, with no result reported", async () => {
+    const fetchImpl = (async () => new Response(JSON.stringify({ text: "小爐 音量 靜音 Netflix", confidence: 0.7 }), { status: 200 })) as unknown as typeof fetch;
+    const seen: TranscriptResult[] = [];
+    const hear = createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl, prompt, verbose: true, onResult: (r) => seen.push(r) });
+    expect(await hear(new Uint8Array(64), { encoding: "S16_LE", rate: 16_000, channels: 1 })).toBe("");
+    expect(seen).toEqual([]);
   });
 });

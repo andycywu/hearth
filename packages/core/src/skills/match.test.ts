@@ -30,7 +30,7 @@ describe("what a hosted recogniser really wrote (ModelPilot, ten clips, 2026-11-
     expect(matchSkill("小卢小卢,大声一点。")?.skill.id).toBe("louder");
     expect(matchSkill("小爐小爐 小声一点")?.skill.id).toBe("quieter");
     // xiào for xiǎo: the same sound, written as another word, two days running.
-    expect(matchSkill("小爐 笑聲疑點")).toBeUndefined();
+    expect(matchSkill("小爐 笑聲疑點")?.skill.id).toBe("quieter");   // and yí for yì, in the same two runs
     expect(matchSkill("笑卢笑卢,笑声一点。")?.skill.id).toBe("quieter");
   });
 

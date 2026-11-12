@@ -204,7 +204,7 @@ export const SKILLS: Skill[] = [
     id: "quieter",
     description: "Turn the volume down relative to where it is now",
     // `笑聲一點` is `小聲一點` as the recogniser wrote it on 2026-11-10 and again on 11-12 (xiào for xiǎo).
-    triggers: ["quieter", "小聲", "小聲一點", "笑聲一點", "turn it down", "轉小聲"],
+    triggers: ["quieter", "小聲", "小聲一點", "笑聲一點", "笑聲疑點", "turn it down", "轉小聲"],
     blocked: "I can't tell how loud it is right now.",
     resolve: async (params, ctx) => {
       // Look only if we do not already know — the whole point of the World Model

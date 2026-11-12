@@ -146,7 +146,7 @@ right sentence from a wrong one).
 | `set_volume` | volume to, set the volume, 音量調到, 音量掉到, 音量設為, 音量設定為, 音量調成, 音量開到 — with a number, in digits or as said (二十); without one the model asks | `tv.volume = N` (0–100) |
 | `picture_panel` | 畫面縮小, 縮小畫面, shrink the picture, make the picture smaller, picture in the corner | `tv.layout = panel` |
 | `picture_fullscreen` | 全螢幕, 畫面放大, 放大畫面, full screen, fullscreen | `tv.layout = fullscreen` |
-| `quieter` | quieter, 小聲, 小聲一點, 笑聲一點, turn it down, 轉小聲 — optionally "by N" | `tv.volume = current − step` |
+| `quieter` | quieter, 小聲, 小聲一點, 笑聲一點, 笑聲疑點, turn it down, 轉小聲 — optionally "by N" | `tv.volume = current − step` |
 | `louder` | louder, 大聲, 大聲一點, turn it up, 轉大聲 — optionally "by N" | `tv.volume = current + step` |
 
 Anything else goes to ModelPilot as a question, with the tables above as the
