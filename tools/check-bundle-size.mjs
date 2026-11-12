@@ -25,11 +25,16 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
  * happened before anyone measured. These sit ~15% over the default profile, so
  * a feature that ships to every television has to be argued for, and the answer
  * to "it does not fit" is usually a `--with` flag rather than a bigger number.
+ *
+ * Raised once, 2026-11-12, by 3 KB on the two web targets: five local skills (mute, unmute, a named volume, two picture
+ * layouts), Chinese numerals and a Simplified-to-Traditional fold in the matcher. They are not optional on any target
+ * with a microphone — a hosted recogniser's confidence does not tell a right sentence from a wrong one (0.6–0.85 for
+ * both, measured), so a matched pattern is the only thing that lets a spoken sentence act at all.
  */
 const BUDGETS = [
-  { name: "tizen", file: "apps/tizen-app/main.js", maxBytes: 115_000 },
+  { name: "tizen", file: "apps/tizen-app/main.js", maxBytes: 118_000 },
   { name: "aosp", file: "apps/aosp-app/app/src/main/assets/main.js", maxBytes: 112_000 },
-  { name: "webos", file: "apps/webos-app/main.js", maxBytes: 115_000 },
+  { name: "webos", file: "apps/webos-app/main.js", maxBytes: 118_000 },
 ];
 
 let failed = false;

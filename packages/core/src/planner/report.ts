@@ -43,7 +43,11 @@ export function summarizeOutcome(outcome: PlanOutcome): string {
   }
   if (denied.length) lines.push(`Skipped ${names(denied)}: ${reason(denied)}`);
   if (unsupported.length) lines.push(`${cannot(unsupported)} ${names(unsupported)}: ${reason(unsupported)}`);
-  if (failed.length) lines.push(`Couldn't ${names(failed)}: ${reason(failed)}`);
+  if (failed.length) {
+    lines.push(`Couldn't ${names(failed)}: ${reason(failed)}`);
+    // A state change that was tried and did not take is never retried silently; the person decides.
+    if (failed.some((o) => o.attempts > 0 && o.step.expectedResult.length > 0)) lines.push("Shall I try again?");
+  }
   if (skipped.length) lines.push(`${cannot(skipped)} ${names(skipped)}, so I left it.`);
   if (outcome.unmet.length && !failed.length && !denied.length && !unsupported.length) {
     lines.push(`Still not where you asked: ${outcome.unmet.map((p) => p.path).join(", ")}.`);

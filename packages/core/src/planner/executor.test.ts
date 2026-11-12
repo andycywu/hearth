@@ -71,6 +71,28 @@ describe("the executor's read-back", () => {
     expect(summarizeOutcome(outcome)).toContain("read back tv.volume = 40, wanted tv.volume = 13 ±8");
   });
 
+  it("does not send the command a second time when the device answered with something else — it asks", async () => {
+    const { world, graph, tools } = rig(async () => tvOk({ volume: 40, muted: false }));
+    let sets = 0;
+    tools.register({ spec: { name: "set_volume_counted", description: "", parameters: {} }, execute: async () => { sets++; return tvOk(); } });
+    graph.get("tv.audio.set_volume")!.tool = "set_volume_counted";
+    // Default retries: one is allowed for a tool that could not be reached, none for a read-back that disagreed.
+    const outcome = await new PlanExecutor({ graph, world, tools }).run(planOf(setVolume(13)));
+    expect(sets).toBe(1);
+    expect(outcome.outcomes[0]).toMatchObject({ status: "failed", attempts: 1 });
+    expect(summarizeOutcome(outcome)).toMatch(/Shall I try again\?$/);
+  });
+
+  it("still retries once when the tool itself could not be reached", async () => {
+    const { world, graph, tools } = rig(async () => tvOk({ volume: 13, muted: false }));
+    let sets = 0;
+    tools.register({ spec: { name: "set_volume_flaky", description: "", parameters: {} }, execute: async () => (++sets === 1 ? tvFail("failed", "bus busy") : tvOk()) });
+    graph.get("tv.audio.set_volume")!.tool = "set_volume_flaky";
+    const outcome = await new PlanExecutor({ graph, world, tools }).run(planOf(setVolume(13)));
+    expect(sets).toBe(2);
+    expect(outcome.outcomes[0]).toMatchObject({ status: "verified", attempts: 2 });
+  });
+
   it("is `unverified: timed out`, never `failed`, when the read never comes back", async () => {
     // A stalled read is a device that stopped answering, not a device that disagreed; and the bound is what keeps
     // the turn from hanging with it.

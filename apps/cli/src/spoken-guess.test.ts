@@ -49,14 +49,18 @@ describe("a spoken sentence nothing vouches for", () => {
 
   it("acts when the recogniser vouched for the words, and not below the bar", async () => {
     const sure = await room(guesser("set_volume", { level: 20 }));
-    sure.say("音量調到二十", 0.93);
-    await answer(sure.agent, "音量調到二十");
+    // A sentence no local skill knows, so only the recogniser's confidence can vouch for it. ("音量調到二十" was
+    // this test's sentence until 2026-11-12, when it became a skill of its own — see the last assertion.)
+    sure.say("幫我弄成二十", 0.93);
+    await answer(sure.agent, "幫我弄成二十");
     expect(await sure.platform.system.getVolume()).toBe(20);
 
     const unsure = await room(guesser("set_volume", { level: 20 }));
-    unsure.say("音量調到二十", 0.41);
-    await answer(unsure.agent, "音量調到二十");
+    unsure.say("幫我弄成二十", 0.41);
+    await answer(unsure.agent, "幫我弄成二十");
     expect(await unsure.platform.system.getVolume()).toBe(23);
+    // The named-volume sentence is vouched for by its pattern whatever the confidence.
+    expect(vouchedFor({ text: "音量調到二十", confidence: 0.41 })).toBe("skill");
   });
 
   it("leaves typed commands alone: a keyboard does not mishear", async () => {
@@ -69,7 +73,8 @@ describe("a spoken sentence nothing vouches for", () => {
 describe("vouchedFor", () => {
   it("names what vouched", () => {
     expect(vouchedFor({ text: "turn it down" })).toBe("skill");
-    expect(vouchedFor({ text: "把畫面縮小", confidence: 0.9 })).toBe("confidence");
+    expect(vouchedFor({ text: "把字幕打開", confidence: 0.9 })).toBe("confidence");
+    expect(vouchedFor({ text: "把畫面縮小" })).toBe("skill");
     expect(vouchedFor({ text: "小面梭AS" })).toBeUndefined();
   });
 });

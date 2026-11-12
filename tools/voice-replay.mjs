@@ -26,6 +26,9 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.spli
 const home = (p) => p.replace(/^~(?=\/|$)/, homedir());
 const tvModulePath = flag("--tv-module") ?? env.HEARTH_TV_MODULE;
 const only = flag("--only")?.split(",");
+// A step that asks first (switching the input) is declined when nobody is there. `--yes` answers for the person, so
+// the bench can measure the switch itself; without it the clip reports the decline, which is the real behaviour today.
+const approve = args.includes("--yes") ? (args.splice(args.indexOf("--yes"), 1), ["--yes"]) : [];
 const dir = resolve(home(flag("--dir") ?? join(homedir(), "hearth-voice", "commands")));
 const cli = resolve(flag("--cli") ?? join(ROOT, "apps", "cli", "dist", "main.js"));
 const manifestPath = resolve(args[0] ?? join(ROOT, "bench", "voice", "commands.json"));
@@ -57,7 +60,7 @@ const seconds = async (wav) => ((await stat(wav)).size - 44) / 32000;
 function hear(wav, durationS, readAfter) {
   return new Promise((done) => {
     const trace = []; let output = ""; let finished = false; let heardAt;
-    const child = spawn(execPath, [cli, "--tv-module", tvModulePath, "--serve"], {
+    const child = spawn(execPath, [cli, "--tv-module", tvModulePath, "--serve", ...approve], {
       cwd: ROOT, env: { ...env, HEARTH_AUDIO_DEVICE: `file:${wav}`, HEARTH_VOICE: "1" }, stdio: ["ignore", "pipe", "pipe"],
     });
     const started = Date.now();

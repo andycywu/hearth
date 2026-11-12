@@ -127,7 +127,11 @@ These patterns are the first thing that vouches for a spoken sentence. Each one
 compiles to a **goal** — a desired state — not to a tool call; the planner picks
 the capability from the tables above. The list is `SKILLS` in
 `packages/core/src/skills/scenarios.ts`; the matcher is a substring match on the
-lower-cased words.
+lower-cased words, after the sentence is brought to the script the triggers are
+written in (a hosted recogniser returns Simplified or Traditional characters
+for the same audio, and `笑聲一點` for `小聲一點`; both were measured, and both
+are in the list rather than left to a confidence score that does not tell a
+right sentence from a wrong one).
 
 | Skill | Triggers | Goal |
 |---|---|---|
@@ -137,7 +141,12 @@ lower-cased words.
 | `tv_power_on` | turn on the tv, turn the tv on, switch on the tv, switch the tv on, turn on tv, 開電視, 打開電視, 開啟電視, 把電視打開, 電視打開 | `tv.power = on` |
 | `movie_night` | movie night, 看電影, 我要看電影, watch a film | picture mode and playback for a film |
 | `night_mode` | night mode, 晚上模式, 夜間模式 | `tv.volume ≤ 20` |
-| `quieter` | quieter, 小聲, 小聲一點, turn it down, 轉小聲 — optionally "by N" | `tv.volume = current − step` |
+| `unmute` | unmute, 取消靜音, 解除靜音, 關閉靜音, turn the sound on, sound on | `tv.muted = false` |
+| `mute` | mute, 靜音, turn the sound off, sound off | `tv.muted = true` |
+| `set_volume` | volume to, set the volume, 音量調到, 音量掉到, 音量設為, 音量設定為, 音量調成, 音量開到 — with a number, in digits or as said (二十); without one the model asks | `tv.volume = N` (0–100) |
+| `picture_panel` | 畫面縮小, 縮小畫面, shrink the picture, make the picture smaller, picture in the corner | `tv.layout = panel` |
+| `picture_fullscreen` | 全螢幕, 畫面放大, 放大畫面, full screen, fullscreen | `tv.layout = fullscreen` |
+| `quieter` | quieter, 小聲, 小聲一點, 笑聲一點, turn it down, 轉小聲 — optionally "by N" | `tv.volume = current − step` |
 | `louder` | louder, 大聲, 大聲一點, turn it up, 轉大聲 — optionally "by N" | `tv.volume = current + step` |
 
 Anything else goes to ModelPilot as a question, with the tables above as the

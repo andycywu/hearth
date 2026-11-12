@@ -159,10 +159,52 @@ export const SKILLS: Skill[] = [
       ],
     }),
   },
+  // The next five were added 2026-11-12 from a replay of ten spoken commands through a hosted recogniser: each was
+  // heard correctly and then refused, because nothing vouched for the words — the recogniser's confidence sat at
+  // 0.6–0.85 for right and wrong sentences alike, so a matched pattern is the only voucher that tells them apart.
+  // Order matters: `unmute` before `mute` (one contains the other), and all of them before the relative volume pair.
+  {
+    id: "unmute",
+    description: "Turn the sound back on",
+    triggers: ["unmute", "取消靜音", "解除靜音", "關閉靜音", "turn the sound on", "sound on"],
+    goal: (params) => ({ id: "tv_unmuted", params, desiredState: [{ path: W.tvMuted, equals: false }] }),
+  },
+  {
+    id: "mute",
+    description: "Silence the television without changing its volume",
+    triggers: ["mute", "靜音", "turn the sound off", "sound off"],
+    goal: (params) => ({ id: "tv_muted", params, desiredState: [{ path: W.tvMuted, equals: true }] }),
+  },
+  {
+    id: "set_volume",
+    description: "Set the volume to a level someone names",
+    // `音量掉到` is what the recogniser wrote for `音量調到` on two days running; it is a spelling of the same sound.
+    triggers: ["volume to", "set the volume", "音量調到", "音量掉到", "音量設為", "音量設定為", "音量調成", "音量開到"],
+    goal: (params) => ({
+      id: "volume_set",
+      params,
+      // Exact, unlike `quieter`: the person named the number. On a set that quantises volume the step still verifies
+      // within its tolerance and this goal may read "not where you asked" by a step — which is true.
+      desiredState: [{ path: W.tvVolume, equals: Number(params.level) }],
+    }),
+  },
+  {
+    id: "picture_panel",
+    description: "Shrink the picture so the assistant has room beside it",
+    triggers: ["畫面縮小", "縮小畫面", "shrink the picture", "make the picture smaller", "picture in the corner"],
+    goal: (params) => ({ id: "layout_panel", params, desiredState: [{ path: W.tvLayout, equals: "panel" }] }),
+  },
+  {
+    id: "picture_fullscreen",
+    description: "Give the picture the whole screen back",
+    triggers: ["全螢幕", "畫面放大", "放大畫面", "full screen", "fullscreen"],
+    goal: (params) => ({ id: "layout_fullscreen", params, desiredState: [{ path: W.tvLayout, equals: "fullscreen" }] }),
+  },
   {
     id: "quieter",
     description: "Turn the volume down relative to where it is now",
-    triggers: ["quieter", "小聲", "小聲一點", "turn it down", "轉小聲"],
+    // `笑聲一點` is `小聲一點` as the recogniser wrote it on 2026-11-10 and again on 11-12 (xiào for xiǎo).
+    triggers: ["quieter", "小聲", "小聲一點", "笑聲一點", "turn it down", "轉小聲"],
     blocked: "I can't tell how loud it is right now.",
     resolve: async (params, ctx) => {
       // Look only if we do not already know — the whole point of the World Model

@@ -194,6 +194,11 @@ export class PlanExecutor {
         }
         lastDetail = verdict.detail ?? "the device did not end up in the expected state";
         lastEvidence = evidence;
+        // The command was sent and the device read back something else. Sending it again on the same route is a
+        // second change to a television someone is watching, made without asking; the retry is for a tool that could
+        // not be reached, not for a device that answered. Another route (a fallback provider) may still be tried, and
+        // the person is asked whether to try again (report.ts).
+        break;
       }
     }
 

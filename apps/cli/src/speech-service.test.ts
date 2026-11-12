@@ -58,14 +58,14 @@ describe("the speech contract, end to end against the mock", () => {
 
   it("a transcript with a confidence vouches for a sentence no local skill knows; without one it does not", async () => {
     const fmt = { encoding: "S16_LE", rate: 16_000, channels: 1 } as const;
-    const sure = await mock("--transcript", "把畫面縮小", "--confidence", "0.92");
+    const sure = await mock("--transcript", "把字幕打開", "--confidence", "0.92");
     const seen: TranscriptResult[] = [];
     const text = await createOpenAiTranscriber({ baseUrl: sure, verbose: true, onResult: (r) => seen.push(r) })(new Uint8Array(64), fmt);
-    expect(text).toBe("把畫面縮小");
+    expect(text).toBe("把字幕打開");
     expect(vouchedFor({ text, confidence: seen[0]!.confidence })).toBe("confidence");
     server!.kill();
 
-    const silent = await mock("--transcript", "把畫面縮小", "--confidence", "none");
+    const silent = await mock("--transcript", "把字幕打開", "--confidence", "none");
     const none: TranscriptResult[] = [];
     await createOpenAiTranscriber({ baseUrl: silent, verbose: true, onResult: (r) => none.push(r) })(new Uint8Array(64), fmt);
     expect(vouchedFor({ text, confidence: none[0]!.confidence })).toBeUndefined();

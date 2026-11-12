@@ -27,6 +27,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A matched pattern, not a confidence, is what lets a spoken sentence act (2026-11-12).** The ten synthetic clips
+  were replayed on the Pi with ModelPilot as the recogniser for the first time. Chinese went from nothing recognised
+  to nearly every sentence heard — and 4 of 10 passed, because six were heard and then refused or declined. What the
+  run and a second pass over the same clips showed: the service's confidence sat between 0.59 and 0.85 for right and
+  wrong transcripts alike (`小爐小爐靜音` 0.81, `笑卢笑卢,笑声一点` 0.77, a correct `Hearth, turn it down.` 0.79), and it
+  moved by 0.1 with the prompt alone; the same audio came back in Simplified or Traditional characters; `小聲一點`
+  was written `笑聲一點` and `調到` as `掉到` on both days; and once, on a short clip, the transcript was the prompt's own
+  vocabulary (`小爐 音量 靜音 Netflix`). So the 0.8 bar stays where it is and the matcher learned the sentences instead:
+  five skills (`mute`, `unmute`, `set_volume` with a number in digits or as said — `二十`, `三十五`, `一百` —
+  `picture_panel`, `picture_fullscreen`), a fold from the Simplified characters the triggers use to the Traditional
+  they are written in, and the two measured misspellings as triggers. `docs/intent-contract.md` lists them and its
+  test still pins every trigger. The two web bundles grew past their budget by 1.2 KB; the budget was raised by 3 KB
+  with the argument written beside the number, because on any target with a microphone these are not optional.
+- **A read-back that disagreed is not sent again; the person is asked.** The executor's one retry is now for a tool
+  that could not be reached. When the device answered and the answer was not what was asked for, the step is `failed`
+  after one attempt, with both values, and the summary ends "Shall I try again?" — never a second change, made
+  silently, to a television someone is watching. Backlog HEA-P0-06, the ask-back. `tools/voice-replay.mjs --yes`
+  answers a gated step for the bench, which is how it also became plain that **nothing can say yes by voice**: an
+  input switch asked for at the microphone is declined every time, because the confirmation has no spoken path.
+  That is the next thing to build. 1360 tests.
+
 - **The afternoon in the room, 2026-11-10: the first sentence from a person.** With the owner at the Pi and the
   television's sound on headphones, the chain ran end to end on the owner's own voice for the first time — keyword
   spotter → ModelPilot recognition → agent → the set's volume 13 → 3, read back `verified` → ModelPilot speech — and
