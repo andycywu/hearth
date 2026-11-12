@@ -35,7 +35,8 @@ import { DEFAULT_LED_BRIGHTNESS, ringBrightnessTools } from "./ring-brightness.j
 import { spokenGuessRule, type Utterance } from "./spoken-guess.js";
 import { recognitionPrompt, resolveSpeechService, type SpeechService } from "./speech-service.js";
 import type { OpenAiTranscriberOptions, TranscriptResult } from "@hearthkit/adapter-linux";
-import { answer, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
+import { answerTurn, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
+import { createQuestions } from "./spoken-confirm.js";
 import { configAsEnv, loadConfig } from "./config.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 
@@ -228,6 +229,11 @@ async function main(): Promise<number> {
     );
   }
 
+  // A question a spoken turn ends on — "Switch to HDMI 3? Say yes or no." — and the next utterance that answers it
+  // (spoken-confirm.ts). A typed turn is still asked at the terminal; `--yes` still answers everything.
+  const questions = createQuestions();
+  const askTerminal = confirmer(opts);
+
   const agent = new Agent({
     platform,
     devices: room.devices,
@@ -237,7 +243,7 @@ async function main(): Promise<number> {
       ? routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice })
       : createNoModelPilotClient(),
     ...(modelPilot ? { planner: modelPilot.wiring.factory, llmPlanning: true } : {}),
-    confirm: confirmer(opts),
+    confirm: async (req) => (opts.yes ? true : questions.confirm(req) ?? askTerminal(req)),
   });
 
   // Same as the TV hosts: find out what this machine can actually do before
@@ -278,10 +284,15 @@ async function main(): Promise<number> {
 
   let failures = 0;
   const voice = platform.has("voice") ? platform.voice : undefined;
-  const handle = async (command: string, from?: { spoken: true }): Promise<void> => {
-    spokenNow = from?.spoken ? { text: command, confidence: lastHeard?.confidence } : undefined;
+  const handle = async (said: string, from?: { spoken: true }): Promise<void> => {
+    // A "yes" to a waiting question becomes the sentence the question was about, with the consent it asked for; a
+    // "no" is answered here and now; anything else is a new sentence and the question lapses.
+    const turn = questions.begin(said, from?.spoken ? { text: said, confidence: lastHeard?.confidence } : undefined);
+    const command = turn.command;
+    spokenNow = turn.utterance;
     lastHeard = undefined;
-    tell?.({ kind: "heard", text: command });
+    let asking = false;
+    tell?.({ kind: "heard", text: said });
     tell?.({ kind: "working" });
     try {
       await ring?.show("thinking");
@@ -307,7 +318,14 @@ async function main(): Promise<number> {
         : undefined;
       const off = live ? agent.events.on("token", ({ delta }) => live.onDelta(delta)) : undefined;
       let output: string;
-      try { output = await answer(agent, command); } finally { off?.(); }
+      try {
+        const result = turn.reply !== undefined ? { text: turn.reply, retry: false } : await answerTurn(agent, command);
+        // A step that was declined because nobody had been asked: the reply is the question, and the answer is the
+        // next thing heard.
+        const question = questions.end(result);
+        asking = question !== undefined;
+        output = question ?? result.text;
+      } finally { off?.(); }
       stdout.write(opts.json
         ? JSON.stringify({ ok: true, input: command, output }) + "\n"
         : output + "\n");
@@ -321,7 +339,7 @@ async function main(): Promise<number> {
       // Spoken to completion before the turn ends, so the microphone is not
       // reopened mid-sentence — but a speech engine that fails is not a
       // failed turn; the text already went to stdout.
-      if (voice && output.trim() && !live?.spokeAnything) {
+      if (voice && output.trim() && (!live?.spokeAnything || asking)) {   // a question is always said, whatever was streamed before it
         noteFirstSpeech();
         await ring?.show("speaking").catch(() => {});
         await Promise.resolve(voice.speak(output)).catch(() => {});
@@ -337,6 +355,8 @@ async function main(): Promise<number> {
       await ring?.show("failed");
     } finally {
       spokenNow = undefined;
+      questions.abandon();               // a turn that threw leaves no half-open question; a no-op otherwise
+      questions.spoken();                // the window to answer starts when the question has been heard, not when it was written
       tell?.({ kind: "idle" });
       // A typed turn while the microphone is open: the voice loop is still inside its listen and will not repaint the
       // ring, so the last colour of the turn (magenta "speaking", most often) stayed up for good and the box looked
@@ -356,6 +376,7 @@ async function main(): Promise<number> {
         wakeAliases: opts.wakeAliases,
         addressed: local?.addressed ?? false,
         ...(local ? { onBareWake: () => { local!.arm(); } } : {}),
+        expectingAnswer: () => questions.pending(),
         trace: !opts.quiet && !opts.json ? (line) => stderr.write(line + "\n") : undefined,
         redactTranscripts: opts.quietTranscripts,
       })

@@ -5,10 +5,11 @@
  * a recording ring, which is how "hearth, turn it down" was proved to light the
  * ring green before anyone said it to a real one.
  */
-import { summarizeOutcome, type Agent } from "@hearthkit/core";
+import { offersRetry, summarizeOutcome, type Agent } from "@hearthkit/core";
 import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { RingState, StatusRing } from "@hearthkit/adapter-linux";
 import { addressedTo, matchWake } from "./wake.js";
+import { spokenAnswer } from "./spoken-confirm.js";
 
 export interface ListenOptions {
   ring?: StatusRing | undefined;
@@ -25,6 +26,11 @@ export interface ListenOptions {
    * not made to say the word twice.
    */
   onBareWake?: (() => void) | undefined;
+  /**
+   * True while the last reply was a question ("Switch to HDMI 3? Say yes or no."). The recogniser is re-opened for
+   * the answer exactly as after "Yes?", and a bare "yes" or "no" is taken without the wake word — nothing else is.
+   */
+  expectingAnswer?: (() => boolean) | undefined;
   /** One line per thing heard, for the terminal; omitted in --quiet / --json. */
   trace?: ((line: string) => void) | undefined;
   /** `--quiet-transcripts`: the trace says that something was heard and whether it was for us, never the words. */
@@ -70,14 +76,19 @@ export function outcomeShown(status: string): Extract<RingState, "verified" | "u
  * scripted-microphone test before it was found in a living room.
  */
 export async function answer(agent: Agent, text: string): Promise<string> {
+  return (await answerTurn(agent, text)).text;
+}
+
+/** `answer()`, and whether the reply ended by asking "Shall I try again?" — a question the next utterance may answer. */
+export async function answerTurn(agent: Agent, text: string): Promise<{ text: string; retry: boolean }> {
   const outcome = await agent.pursueIntent(text);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no
   // steps: it decided the sentence is not a device goal). That is not an answer to the question, so it goes to
   // conversation like anything else that is not plan work. A *skill's* empty plan is different — "already true" —
   // and stays an answer.
   const notADeviceGoal = outcome !== undefined && outcome.plan.goal.id === "freeform" && outcome.outcomes.length === 0 && !outcome.blocked;
-  if (outcome && !notADeviceGoal) return outcome.blocked ?? summarizeOutcome(outcome);
-  return agent.run(text);
+  if (outcome && !notADeviceGoal) return { text: outcome.blocked ?? summarizeOutcome(outcome), retry: offersRetry(outcome) };
+  return { text: await agent.run(text), retry: false };
 }
 
 /**
@@ -106,7 +117,10 @@ export function listenForever(
 
   voice.onTranscript((text, isFinal) => {
     if (!isFinal || !text.trim()) return;
-    const match = opts.addressed ? addressedTo(text, wakeWord, wakeAliases) : matchWake(text, wakeWord, wakeAliases);
+    let match = opts.addressed ? addressedTo(text, wakeWord, wakeAliases) : matchWake(text, wakeWord, wakeAliases);
+    // A question is waiting and this is an answer to it: the person was just spoken to, so the word is not asked for
+    // again. Only an utterance that is a yes or a no gets through this way; the room talking is still not for us.
+    if (!match && opts.expectingAnswer?.() && spokenAnswer(text)) match = { command: text.trim(), via: "word" };
     const heard = match?.command;
     // What the terminal sees. Recordings never leave the box; with --quiet-transcripts the words do not reach the
     // log either, so a journal on a shared machine holds outcomes and nothing anyone said.
@@ -124,7 +138,10 @@ export function listenForever(
       busy = Promise.resolve(voice.speak("Yes?")).catch(() => {}).then(() => opts.onBareWake?.());
       return;
     }
-    busy = handle(heard, { spoken: true }).catch(() => { /* handle reports its own failures */ });
+    busy = handle(heard, { spoken: true })
+      .catch(() => { /* handle reports its own failures */ })
+      // The reply was a question: open the recogniser for the answer, as after "Yes?".
+      .then(() => { if (opts.expectingAnswer?.()) opts.onBareWake?.(); });
   });
 
   const loop = async (): Promise<void> => {

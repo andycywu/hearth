@@ -145,6 +145,26 @@ should not take the screen away from whoever is watching. A host that genuinely
 has no user — a bring-up script, a kiosk — says so with `unattended: true`.
 Every host in this repo already supplies a handler, so nothing shipped changes.
 
+### Asking by voice (2026-11-12)
+
+On the Pi the handler used to be a `[y/N]` prompt, which a person at the
+microphone cannot answer, so a spoken `medium` step was declined every time.
+The CLI's handler now has three answers. `--yes` approves. A typed turn is
+asked at the terminal. A **spoken** turn is declined on the spot and the reply
+becomes the question; the next utterance, inside 30 seconds of the question
+being heard, is read as the answer (`apps/cli/src/spoken-confirm.ts`).
+
+The consent is as narrow as the question. A yes re-runs the sentence that asked
+and approves the one request that was asked about — the same tool, the same
+arguments; a re-run that wants anything else asks again. A no says nothing was
+changed. Anything that is not wholly a yes or a no is a new sentence, and the
+question is dropped rather than left to be answered by something said a minute
+later about something else. The spoken-text gate is unchanged: the original
+words are judged again on the re-run, so a yes cannot launder a mishearing.
+What it cannot rule out is a recogniser writing "yes" for a sound that was not
+one inside the window; the window is short and opens only after a question the
+person just heard, and that is the whole of the defence.
+
 ## What a sentence can reach, and what the box holds
 
 Written down 2026-11-10 for backlog item HEA-P0-07; each line names the test or

@@ -46,13 +46,22 @@ export function summarizeOutcome(outcome: PlanOutcome): string {
   if (failed.length) {
     lines.push(`Couldn't ${names(failed)}: ${reason(failed)}`);
     // A state change that was tried and did not take is never retried silently; the person decides.
-    if (failed.some((o) => o.attempts > 0 && o.step.expectedResult.length > 0)) lines.push("Shall I try again?");
+    if (offersRetry(outcome)) lines.push("Shall I try again?");
   }
   if (skipped.length) lines.push(`${cannot(skipped)} ${names(skipped)}, so I left it.`);
   if (outcome.unmet.length && !failed.length && !denied.length && !unsupported.length) {
     lines.push(`Still not where you asked: ${outcome.unmet.map((p) => p.path).join(", ")}.`);
   }
   return lines.join(" ");
+}
+
+/**
+ * True when the summary ends "Shall I try again?": a state change was sent, the device read back something else, and
+ * the person decides. A host that can hear the answer uses this to know one is expected.
+ */
+export function offersRetry(outcome: PlanOutcome): boolean {
+  return !outcome.blocked && outcome.plan.steps.length > 0 &&
+    outcome.outcomes.some((o) => o.status === "failed" && o.attempts > 0 && o.step.expectedResult.length > 0);
 }
 
 /** One line per step, for `?diag`, logs and the plan view. */

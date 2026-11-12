@@ -97,7 +97,7 @@ export {
   SKILLS, findSkill, resolveDeviceParams, type Skill, type SkillContext,
 } from "./skills/scenarios.js";
 export { matchSkill, isPlannable, type SkillMatch } from "./skills/match.js";
-export { summarizeOutcome, outcomeLines } from "./planner/report.js";
+export { summarizeOutcome, outcomeLines, offersRetry } from "./planner/report.js";
 export { EventBus, type AgentEvents } from "./events/bus.js";
 export { launchSearch, launchSearchSource, redactSecrets, turnTimeoutFromUrl } from "./launch-flags.js";
 export type {

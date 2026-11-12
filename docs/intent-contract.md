@@ -27,6 +27,14 @@ Two more bars stand between the words and the room, both in
   were heard, and the answer asks for them again. Reads are never refused.
 - **Policy.** Every step passes `PolicyEngine.check` with the capability's risk
   level. `medium` asks the person first; with nobody to ask, it is declined.
+  A spoken sentence is asked aloud: the turn ends on the question ("Switch to
+  HDMI 3? Say yes or no."), nothing has been changed, and the next utterance
+  within 30 seconds answers it (`apps/cli/src/spoken-confirm.ts`). A yes approves
+  that one tool with those arguments and nothing else; the sentence that asked
+  is run again and still has to pass the spoken-text gate. Only an utterance
+  that is wholly a yes or a no is an answer — yes, yeah, ok, sure, go ahead,
+  好, 好的, 是的, 對, 可以 / no, cancel, never mind, 不要, 不用, 取消, 算了, and
+  the few like them in the file.
 
 And every action ends in one of four words — `verified`, `unverified`,
 `unsupported`, `failed` — from a read-back where one exists, never from the

@@ -27,6 +27,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A question can be answered by voice (2026-11-12).** Until now nothing could say yes at the microphone: an input
+  switch asked for by voice reached the policy's `ask`, the only thing able to answer was a `[y/N]` prompt on a
+  keyboard nobody was at, and the step was declined every time — and "Shall I try again?" was spoken to a room whose
+  answer went to the model as a new sentence. Now a spoken turn that needs consent declines the step, ends on the
+  question ("Switch to HDMI 3? Say yes or no." / 「要切換到 HDMI 3 嗎？請說「好」或「不要」。」, in the language of
+  the sentence), and the next utterance within 30 s of the question being heard is read as the answer
+  (`apps/cli/src/spoken-confirm.ts`). The answer is taken in a second turn, not inside the first, so the microphone
+  stays closed while the box is speaking and a question nobody answers lapses with nothing changed. What keeps a
+  "yes" from being more than it is: it approves **one request** — that tool with those arguments — on a re-run of
+  the sentence that asked, and anything else the re-run wants is asked about in turn; only a whole utterance that
+  is an answer counts ("Yes, and turn it up" is a new sentence and drops the question); and the original words
+  still have to pass the spoken-text gate, because a yes consents to an action and does not vouch for a mishearing.
+  With a wake-word detector the recogniser is re-opened for the answer the way it is after "Yes?"; without one, a
+  bare yes or no is taken without the wake word while a question waits, and nothing else is. A typed turn is asked
+  at the terminal as before, and `--yes` still answers everything. Proved on the in-memory television (asks, input
+  unchanged, yes, switched and read back); 1378 tests.
+
 - **A matched pattern, not a confidence, is what lets a spoken sentence act (2026-11-12).** The ten synthetic clips
   were replayed on the Pi with ModelPilot as the recogniser for the first time. Chinese went from nothing recognised
   to nearly every sentence heard — and 4 of 10 passed, because six were heard and then refused or declined. What the
