@@ -476,6 +476,13 @@ export interface OpenAiSpeechOptions {
    * engines the same way. Asked for by the owner on 2026-11-10: a reply at full pace is hard for a non-native listener.
    */
   speed?: number;
+  /**
+   * Told once, when the service refuses the pace and the sentence is asked for again without one. Found 2026-11-12:
+   * ModelPilot's speech route began answering `400 Only speed=1 is supported`, and because any failure falls back to
+   * espeak-ng, a box configured for a slower voice spoke every reply in the robot's. A natural voice at its own pace
+   * is closer to what was asked for than a slow robot, so the pace is what gives way.
+   */
+  onPaceRefused?: (reason: string) => void;
   /** Give up on a service that has not answered by then, and let espeak-ng say it. Default 8000 ms. */
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -497,16 +504,27 @@ export function speechRateFromWpm(wpm: number): number {
 export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): SpeechSynthesizer {
   const doFetch = opts.fetchImpl ?? fetch;
   const base = opts.baseUrl.replace(/\/$/, "");
+  // Whether to ask for a pace at all. Cleared for the rest of the run the first time the service refuses one, so a
+  // refusal costs one extra request, not one per sentence.
+  let pace = opts.speed !== undefined && opts.speed !== 1 ? opts.speed : undefined;
+  const ask = (text: string, speed: number | undefined): Promise<Response> => doFetch(`${base}/audio/speech`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) },
+    body: JSON.stringify({
+      model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav",
+      ...(speed !== undefined ? { speed } : {}),
+    }),
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
+  });
   return async (text) => {
-    const res = await doFetch(`${base}/audio/speech`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) },
-      body: JSON.stringify({
-        model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav",
-        ...(opts.speed !== undefined ? { speed: opts.speed } : {}),
-      }),
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
-    });
+    let res = await ask(text, pace);
+    if (res.status === 400 && pace !== undefined) {
+      const why = (await res.text()).slice(0, 200);
+      if (!/speed/i.test(why)) throw new Error(`speech failed: 400 ${why}`);
+      opts.onPaceRefused?.(why);
+      pace = undefined;
+      res = await ask(text, undefined);
+    }
     if (!res.ok) throw new Error(`speech failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
     const audio = new Uint8Array(await res.arrayBuffer());
     const tag = (at: number) => String.fromCharCode(...audio.subarray(at, at + 4));

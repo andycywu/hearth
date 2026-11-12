@@ -502,6 +502,8 @@ async function openPlatform(
                       ...(speech.speaker.apiKey ? { apiKey: speech.speaker.apiKey } : {}),
                       // The same pace as espeak-ng gets: one setting, two engines.
                       ...(spokenTts.speed !== undefined ? { speed: linux.speechRateFromWpm(spokenTts.speed) } : {}),
+                      onPaceRefused: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (the speech service does not take a pace, so its voice speaks at its own: ${reason})
+`); },
                     }),
                     onSpeechFallback: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (espeak-ng instead: ${reason})
 `); },

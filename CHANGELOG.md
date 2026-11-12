@@ -27,6 +27,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The yes and the no, on the Pi against the set (2026-11-12).** A recording of "hearth, switch to HDMI 3", then
+  a synthetic "yes" two seconds later, played in as the microphone: the box asked "Switch to HDMI 3? Say yes or
+  no.", re-opened the recogniser, heard `Yes`, and answered `Done: tv.input.switch(source=hdmi3)` from the set's
+  read-back. The Chinese clip (heard as `小爐切刀 HDMI 3`, which the `hdmi` trigger still vouches for) was asked
+  「要切換到 HDMI 3 嗎？」, answered `不要`, and nothing was changed. Three things the runs found that were not
+  about confirmation:
+  - **ModelPilot's speech route now refuses a pace** (`400 Only speed=1 is supported`). It took one on 2026-11-10,
+    the Pi was configured for 140 wpm that afternoon, and since the change every reply had fallen back to espeak-ng
+    — the owner heard a robot and asked why. The synthesiser now asks again without a pace when the pace is what
+    was refused, says so once, and stops asking for the rest of the run: a natural voice at its own speed is nearer
+    to what was asked for than a slow robot. The pace still applies to espeak-ng. A 400 about anything else is
+    still a failure.
+  - **An answer that is not one drops the question.** The first Chinese run's "不要" was synthesised with an
+    English voice and recognised as `Chinese letter`; the question lapsed, the sentence went to conversation, and
+    the input did not move. The test's mistake, and the behaviour the design asks for.
+  - **Open, not understood:** with five seconds of digital silence in front of the same English clip, the
+    utterance after the wake word was cut at 800 ms twice (`hearth sweet heart`, `Barth Swing`) and the command was
+    lost; with the clip at the start of the file it was heard whole three times. And a one-shot typed command on a
+    box whose config has the voice on does not exit after its answer — it was killed by hand after six minutes.
+  The `armed` event is a sentence in the terminal now, like the others. 1380 tests.
+
 - **A question can be answered by voice (2026-11-12).** Until now nothing could say yes at the microphone: an input
   switch asked for by voice reached the policy's `ask`, the only thing able to answer was a `[y/N]` prompt on a
   keyboard nobody was at, and the step was declined every time — and "Shall I try again?" was spoken to a room whose

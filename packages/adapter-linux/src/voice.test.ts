@@ -300,6 +300,34 @@ describe("speech from a service, espeak-ng when it fails", () => {
     expect(speechRateFromWpm(1000)).toBe(4);
   });
 
+  // 2026-11-12: the service began refusing any pace but its own, and every reply fell back to espeak-ng.
+  it("when the service refuses the pace, asks again without one, says so once, and does not ask for a pace again", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      bodies.push(body);
+      return "speed" in body
+        ? new Response("{\"error\":{\"message\":\"Only speed=1 is supported by the Cloudflare-first speech route.\"}}", { status: 400 })
+        : new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } });
+    }) as unknown as typeof fetch;
+    const refused: string[] = [];
+    const say = createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl, speed: 0.8, onPaceRefused: (why) => refused.push(why) });
+    expect((await say("one")).length).toBe(48);
+    expect((await say("two")).length).toBe(48);
+    expect(bodies.map((b) => b.speed)).toEqual([0.8, undefined, undefined]);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatch(/Only speed=1/);
+  });
+
+  it("a 400 that is not about the pace is still a failure, and a pace of 1 is not sent at all", async () => {
+    const bad = (async () => new Response("{\"error\":{\"message\":\"input is empty\"}}", { status: 400 })) as unknown as typeof fetch;
+    await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: bad, speed: 0.8 })("x")).rejects.toThrow(/400.*input is empty/);
+    const fetchImpl = vi.fn(async () => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } })) as unknown as typeof fetch;
+    await createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl, speed: 1 })("x");
+    const [, init] = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls[0]!;
+    expect(JSON.parse(String(init.body))).not.toHaveProperty("speed");
+  });
+
   it("refuses a 200 that is not a WAV, rather than playing noise and calling it speech", async () => {
     const fetchImpl = vi.fn(async () => new Response("{\"ok\":true}", { status: 200, headers: { "content-type": "application/json" } })) as unknown as typeof fetch;
     await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl })("hi")).rejects.toThrow(/not a WAV/);

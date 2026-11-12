@@ -188,3 +188,15 @@ Living Room
   unexplained result stands: in run 2 "切到 HDMI 3" answered `Done` and the replay read HDMI 4 a moment later; it did
   not recur in run 3. `get_throttled` was `0x0` at boot and `0x50000` by the end of run 1 and in every run after: the
   supply holds at idle and sags under load.
+- **2026-11-12, afternoon, nobody in the room, the Pi's sink muted.** Spoken confirmation, at `811dc55`. The
+  `en-hdmi3` clip followed two seconds later by an espeak-ng "yes", played in as the microphone
+  (`HEARTH_AUDIO_DEVICE=file:`): wake at 1.7 s, `Switch to HDMI 3` heard (2.4 s of audio, 6.0 s to recognise), the
+  reply was the question "Switch to HDMI 3? Say yes or no.", the recogniser was re-armed, `Yes` was heard (5.0 s to
+  recognise) and the answer was `Done: tv.input.switch(source=hdmi3)` — the set's read-back; the turn took 7.6 s.
+  The `zh-hdmi3` clip, heard as `小爐切刀 HDMI 3`: asked 「要切換到 HDMI 3 嗎？請說「好」或「不要」。」, a Mandarin
+  "不要" heard as `不要`, answered 「好，沒有變更。」, input unchanged. The set was put back on HDMI 4 by a typed
+  command after each run. Every spoken reply in these runs was espeak-ng: ModelPilot's speech route answered
+  `400 Only speed=1 is supported` to the configured pace (it accepted one on 2026-11-10). Two things seen and not
+  explained: five seconds of digital silence before the English clip cut the utterance after the wake word to
+  800 ms, twice; and a typed one-shot command with the voice on in the config did not exit. `get_throttled` was
+  `0x50000` before and after every run.

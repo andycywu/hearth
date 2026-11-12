@@ -109,6 +109,7 @@ export async function createLocalListener(
       if (e.event === "pipeline_started") { io.err(`hearth: listening — wake word ${String(e.wake ?? "none")}, recogniser ${String(e.backend)}\n`); return; }
       if (e.event === "wake") { io.err(`  🎤 (wake word at ${(Number(e.at_ms) / 1000).toFixed(1)} s — now listening for the command)\n`); return; }
       if (e.event === "stt_empty") { io.err(`  🎤 (after the wake word: ${(Number(e.audio_duration_ms) / 1000).toFixed(1)} s of audio, nothing recognised)\n`); return; }
+      if (e.event === "armed") { io.err("  🎤 (listening for what comes next — no wake word needed)\n"); return; }
       io.err(JSON.stringify(e) + "\n");
     },
   });
