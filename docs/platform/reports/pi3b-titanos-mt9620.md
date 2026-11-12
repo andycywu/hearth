@@ -173,3 +173,18 @@ Living Room
   PGA 12 dB and VAD 0.06 (both remembered by `hearth setup`, applied at every start), `--tts-speed 140` for the
   owner. Two scripts in the Pi's `~/.local/bin`: `hearth-live`, `hat-check`. Still open: the Chinese sentence (not in
   the recording), the spoken-text bar against real confidences, the power supply.
+- **2026-11-12 — the ten synthetic clips through ModelPilot's recogniser, three runs, nobody in the room, the Pi's own
+  audio output muted so nothing sounded.** The set had moved to another LAN address again (DHCP); the old one
+  refused the connection. Run 1, at `1ae4f57`: Chinese is heard for the first time — and **4/10** pass, because six
+  sentences were heard and then refused (nothing vouched for the words; the service's confidence was 0.59–0.85 for
+  right and wrong transcripts alike) or declined (an input switch asks first and nobody can say yes by voice). Run 2,
+  at `35d8726` with five new skills and `--yes`: **7/10 not failed, 6 verified** — and one harm: for
+  "音量調到二十" the service returned the prompt's own words, `小爐 音量 靜音 Netflix`, which now matched the mute skill
+  and muted the set (the replay put it back). Run 3, at `62aff9b` (a recited prompt is nothing heard; no command
+  words in the prompt), the four clips that had failed or flaked: **4/4 verified** — `笑聲一點` → volume 3 → 0,
+  `音量掉到20` → 3 → 20, `切刀 HDMI 3` and `Switch to HDMI 3` → hdmi4 → hdmi3, each read back from the set and put
+  back. Across the day every one of the ten has been acted on correctly at least once; nine are `verified` by
+  read-back and the tenth, the picture layout, is `unverified` because this set's layout cannot be read. One
+  unexplained result stands: in run 2 "切到 HDMI 3" answered `Done` and the replay read HDMI 4 a moment later; it did
+  not recur in run 3. `get_throttled` was `0x0` at boot and `0x50000` by the end of run 1 and in every run after: the
+  supply holds at idle and sags under load.
