@@ -8,6 +8,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **When the work is done, Hearth says it is done (2026-11-13).** Until now the box read its record aloud:
+  `Done: tv.audio.set_volume(level=45).` The owner, after the first session in which things worked: when the work
+  has been carried out the agent should say so, not answer with a function call. The reply and the record now
+  part ways (`apps/cli/src/say-outcome.ts`). The reply is a sentence in the language the person spoke — "The
+  volume is now 45." / 「音量已調到 45。」, "Switched to HDMI 3." / 「已切換到 HDMI 3。」, "Muted.", "The TV is off."
+  — and the record, one exact line per step with its outcome and what was read back, goes to the terminal
+  (`  = tv.audio.set_volume(level=45) — verified · wanted tv.volume = 45 ±8 · read 45`). What a sentence may claim
+  did not change: only a `verified` step is said as done, and a volume is said from the number the set read back,
+  not the one asked for; `satisfied` is "already"; `unverified` is "I sent the command to …, but nothing here can
+  confirm it"; a failure names what was tried, gives the reason and still ends "Shall I try again?" /
+  「要再試一次嗎？」. A capability with no sentence of its own keeps the record's wording rather than a vaguer
+  one. The television shells still use core's `summarizeOutcome`; this is the Pi's voice. Reasons that come from
+  below — a tool's error, a policy's refusal — are still in English inside a Chinese sentence. 1409 tests.
+
 - **Hearth talks to ModelPilot and to nothing else.** The owner's decision of 2026-11-10: no other model provider
   anywhere in the repository. Gone are `--llm` / `--model` / `TV_AGENT_LLM` / `TV_AGENT_MODEL` / `TV_AGENT_API_KEY` and
   `--key` in the CLI (each now an error or a warning that says where ModelPilot's keys live), `--asr openai` and

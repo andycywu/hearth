@@ -322,7 +322,10 @@ async function main(): Promise<number> {
       const off = live ? agent.events.on("token", ({ delta }) => live.onDelta(delta)) : undefined;
       let output: string;
       try {
-        const result = turn.reply !== undefined ? { text: turn.reply, retry: false } : await answerTurn(agent, command);
+        const result = turn.reply !== undefined ? { text: turn.reply, retry: false, record: [] } : await answerTurn(agent, command);
+        // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
+        if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
+`);
         // A step that was declined because nobody had been asked: the reply is the question, and the answer is the
         // next thing heard.
         const question = questions.end(result);

@@ -65,7 +65,7 @@ describe("answer()", () => {
 
     const reply = await answer(agent, "turn it down");
     expect(await platform.system.getVolume()).toBeLessThan(40);
-    expect(reply).toMatch(/^Done: tv\.audio\.set_volume/);
+    expect(reply).toMatch(/^The volume is now \d+\.$/);
     // Verified, because the in-memory TV reads back what was set. This is
     // the line a plain agent.run() never produced.
     expect(states).toEqual(["verified"]);
@@ -107,10 +107,10 @@ describe("the voice loop, with a scripted microphone", () => {
       "  🎤 Hearth, turn it down.",
       "  🎤 hearth",
     ]);
-    expect(outputs).toEqual([expect.stringMatching(/^Done: tv\.audio\.set_volume/)]);
+    expect(outputs).toEqual([expect.stringMatching(/^The volume is now \d+\.$/)]);
     expect(await platform.system.getVolume()).toBeLessThan(40);
     // The reply, then "Yes?" for the bare word — nothing for the salt.
-    expect(spoken).toEqual([expect.stringMatching(/^Done:/), "Yes?"]);
+    expect(spoken).toEqual([expect.stringMatching(/^The volume is now/), "Yes?"]);
     // Listening between every window, thinking while planning, verified when
     // the read-back agreed. Never anything for the utterance that was not ours.
     expect(states.filter((s) => s !== "listening")).toEqual(["thinking", "verified"]);

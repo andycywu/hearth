@@ -125,7 +125,7 @@ describe("a television module that does not answer", () => {
     const agent = new Agent({ platform, llm: createScriptedClient(), confirm: async () => true });
     await agent.probeCapabilities();
     const reply = await answer(agent, "turn it down");
-    expect(reply).toMatch(/Couldn't tv\.audio\.set_volume/);
+    expect(reply).toMatch(/^I couldn't set the volume to \d+: /);
     expect(reply).toMatch(/did not answer setVolume within 40 ms/);
     expect(volume).toBe(30);
     volume = 30;

@@ -170,7 +170,7 @@ async function livingRoom() {
     const start = questions.begin(said, typed ? undefined : { text: said });
     now = start.utterance;
     try {
-      const result = start.reply !== undefined ? { text: start.reply, retry: false } : await answerTurn(agent, start.command);
+      const result = start.reply !== undefined ? { text: start.reply, retry: false, record: [] } : await answerTurn(agent, start.command);
       return questions.end(result) ?? result.text;
     } finally {
       now = undefined;
@@ -186,7 +186,7 @@ describe("a spoken input switch, end to end on the in-memory television", () => 
     const r = await livingRoom();
     expect(await r.turn("switch to HDMI 2")).toBe("Switch to HDMI 2? Say yes or no.");
     expect(await r.platform.system.getInputSource()).toBe("hdmi1");
-    expect(await r.turn("Yes.")).toMatch(/^Done: tv\.input\.switch\(source=hdmi2\)/);
+    expect(await r.turn("Yes.")).toBe("Switched to HDMI 2.");
     expect(await r.platform.system.getInputSource()).toBe("hdmi2");
     expect(r.questions.pending()).toBe(false);
   });
