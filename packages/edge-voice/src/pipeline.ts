@@ -176,12 +176,17 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       log({ event: "pipeline_loading", backend: stt.backend, model: stt.model });
       await stt.load();
       await wake?.load?.();      // both are awaited before the first chunk; the slower of the two is the wait a person feels
-      log({
-        event: "pipeline_started", backend: stt.backend, model: stt.model,
-        vad: vad?.name ?? null, wake: wake?.name ?? null, rss_mb: opts.rssMb?.(), engine_rss_mb: stt.rssMb?.(),
-      });
       let single: SttSession | undefined;      // the no-VAD session
       try {
+        // Stopped while the models were loading. `stop()` closed an input that had not been opened; opening it now
+        // would start a microphone nothing will ever close — and behind a shut gate no chunk arrives to notice the
+        // flag. Found 2026-11-12: `hearth "switch to HDMI 4"` on a box whose config has the voice on answered in
+        // eight seconds and then sat there, recording, until it was killed.
+        if (stopped) return;
+        log({
+          event: "pipeline_started", backend: stt.backend, model: stt.model,
+          vad: vad?.name ?? null, wake: wake?.name ?? null, rss_mb: opts.rssMb?.(), engine_rss_mb: stt.rssMb?.(),
+        });
         for await (const raw of input.open()) {
           if (stopped) break;
           const chunk = preprocessor ? preprocessor.process(raw) : raw;

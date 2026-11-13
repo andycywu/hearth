@@ -770,6 +770,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A one-shot command on a box with the voice on exits again (2026-11-13).** `hearth "switch to HDMI 4"` on the
+  Pi answered in eight seconds and then sat there until it was killed, six minutes later. The config has the voice
+  on, so the listener starts loading its models (10–20 s on a Pi 3B) while the typed command runs; the command
+  finishes first and stops the pipeline, which closed an input that had not been opened yet — and when the models
+  finished loading, the pipeline opened the microphone anyway. Behind a shut gate no chunk ever arrived to notice
+  it had been stopped. A pipeline stopped during loading now never opens the input, closes what it loaded, and
+  says `pipeline_stopped` without ever having said `pipeline_started`. 1383 tests.
+
 - **A Chinese reply is spoken in Mandarin, not spelled out in English.** Heard from the room on 2026-11-10 while the
   replay ran: every Chinese answer came out as "Chinese letter, Chinese letter, …", because with no `-v` espeak-ng
   speaks English and names each character it cannot say, and the box had no voice configured. The model chooses the

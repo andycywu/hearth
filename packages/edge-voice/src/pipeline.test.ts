@@ -214,6 +214,25 @@ describe("pipeline: failing gracefully", () => {
     expect(stt.closed).toBe(true);
   });
 
+  it("stopped while the model is still loading, never opens the microphone, and closes what it loaded", async () => {
+    let opened = 0;
+    const input = fakeAudioInput(hundredMs(3));
+    const open = input.open.bind(input);
+    input.open = () => { opened++; return open(); };
+    const stt = fakeStt({ finals: [] });
+    let loaded: () => void = () => {};
+    stt.load = () => new Promise<void>((resolve) => { loaded = resolve; });      // a model that takes its time
+    const log: LogEvent[] = [];
+    const p = createPipeline({ input, stt, vad: fakeVad({}), log: (e) => log.push(e) });
+    const running = p.run();
+    await p.stop();                // a one-shot command that was answered before the model was ready
+    loaded();
+    await running;
+    expect(opened).toBe(0);
+    expect(stt.closed).toBe(true);
+    expect(log.map((e) => e.event)).toEqual(["pipeline_loading", "pipeline_stopped"]);
+  });
+
   it("closes the input on stop()", async () => {
     const input = fakeAudioInput(hundredMs(3));
     const p = createPipeline({ input, stt: fakeStt({ finals: [] }), vad: fakeVad({}) });
