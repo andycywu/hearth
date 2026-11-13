@@ -143,6 +143,69 @@ describe("pipeline: a wake word that answers late", () => {
   });
 });
 
+describe("pipeline: the wake word's own tail is not the command", () => {
+  /** A VAD scripted by the index of the chunk it is handed (the replayed pre-roll counts). */
+  const tailThenCommand: Record<number, VadEvent[]> = {
+    // Chunk 0 is the replayed pre-roll: the end of "hearth". It ends 800 ms later — 200 ms of sound and the quiet kept with it.
+    0: [{ type: "speech_started", atMs: 0 }, { type: "speech_chunk", chunk: pcm(100), atMs: 0 }],
+    8: [{ type: "speech_ended", atMs: 800 }],
+    // Then the sentence the person meant, two seconds long.
+    10: [{ type: "speech_started", atMs: 1_000 }, { type: "speech_chunk", chunk: pcm(100), atMs: 1_000 }],
+    30: [{ type: "speech_ended", atMs: 3_000 }],
+    // And something said afterwards, which needs the wake word again.
+    35: [{ type: "speech_started", atMs: 3_500 }, { type: "speech_chunk", chunk: pcm(100), atMs: 3_500 }],
+    50: [{ type: "speech_ended", atMs: 5_000 }],
+  };
+
+  it("drops a first utterance no longer than the tail without recognising it, and the next one is the command", async () => {
+    const stt = fakeStt({ finals: ["hearth sweet heart", "switch to HDMI 3", "the room talking"] });
+    const log: LogEvent[] = [];
+    const p = createPipeline({
+      input: fakeAudioInput(hundredMs(70)), stt, vad: fakeVad(tailThenCommand), wake: fakeWake(5, { preRollMs: 100 }),
+      log: (e) => log.push(e),
+    });
+    const got = collect(p);
+    await p.run();
+    // The second session's text is what comes out: the first was opened for the tail and aborted, never finished.
+    expect(got.filter((t) => t.isFinal).map((t) => t.text)).toEqual(["switch to HDMI 3"]);
+    expect(log.filter((e) => e.event === "wake_tail")).toEqual([{ event: "wake_tail", audio_duration_ms: 800 }]);
+    expect(log.filter((e) => e.event === "stt_result")).toHaveLength(1);
+  });
+
+  it("a first utterance longer than the tail is the command, as before", async () => {
+    const stt = fakeStt({ finals: ["turn it down"] });
+    const p = createPipeline({
+      input: fakeAudioInput(hundredMs(30)), stt, wake: fakeWake(5, { preRollMs: 100 }),
+      vad: fakeVad({ 0: [{ type: "speech_started", atMs: 0 }, { type: "speech_chunk", chunk: pcm(100), atMs: 0 }], 12: [{ type: "speech_ended", atMs: 1_200 }] }),
+    });
+    const got = collect(p);
+    await p.run();
+    expect(got.filter((t) => t.isFinal).map((t) => t.text)).toEqual(["turn it down"]);
+  });
+
+  it("after the host arms it, a short utterance is an answer and is recognised — \"yes\" is not a tail", async () => {
+    const stt = fakeStt({ finals: ["yes"] });
+    const p = createPipeline({
+      input: fakeAudioInput(hundredMs(20)), stt, wake: fakeWake(99, { preRollMs: 100 }),
+      vad: fakeVad({ 2: [{ type: "speech_started", atMs: 200 }, { type: "speech_chunk", chunk: pcm(100), atMs: 200 }], 9: [{ type: "speech_ended", atMs: 900 }] }),
+    });
+    const got = collect(p);
+    p.arm();
+    await p.run();
+    expect(got.filter((t) => t.isFinal).map((t) => t.text)).toEqual(["yes"]);
+  });
+
+  it("wakeTailMs: 0 turns it off", async () => {
+    const stt = fakeStt({ finals: ["hearth sweet heart"] });
+    const p = createPipeline({
+      input: fakeAudioInput(hundredMs(70)), stt, vad: fakeVad(tailThenCommand), wake: fakeWake(5, { preRollMs: 100 }), wakeTailMs: 0,
+    });
+    const got = collect(p);
+    await p.run();
+    expect(got.filter((t) => t.isFinal).map((t) => t.text)).toEqual(["hearth sweet heart"]);
+  });
+});
+
 describe("pipeline: arming without a wake word", () => {
   // After "Yes?" the host is waiting for the answer; making the person say the wake word twice would be absurd.
   it("takes the next utterance when the host arms it, once, and then waits for the wake word again", async () => {

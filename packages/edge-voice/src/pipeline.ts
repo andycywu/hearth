@@ -27,6 +27,17 @@ export interface PipelineOptions {
   wake?: WakeWordDetector;
   /** How long after the wake word an utterance may start. Default 8 s. */
   wakeWindowMs?: number;
+  /**
+   * With a pre-roll, the first utterance after a detection that is no longer than this is the wake word's own tail,
+   * not a command: it is dropped unrecognised and the window stays open. Default 900 ms — a voice detector keeps
+   * ~600 ms of trailing quiet with an utterance, so this is at most ~300 ms of sound. 0 turns it off.
+   *
+   * Measured on the Pi, 2026-11-12: "hearth, <pause> switch to HDMI 3" with the detector answering 0.2 s earlier
+   * than usual. The replayed pre-roll held the end of "hearth", the pause outlasted the voice detector, and an
+   * 800 ms utterance went to the recogniser as the one command the wake word allows. It came back as `hearth sweet
+   * heart` and `Barth Swing`, and the sentence the person actually said was never listened to.
+   */
+  wakeTailMs?: number;
   /** Give up after this many utterances in a row fail in the engine. Default 3. */
   maxConsecutiveSttFailures?: number;
   /** Wall clock, ms. Injected so latency is testable. */
@@ -60,6 +71,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? (() => {});
   const wakeWindowMs = opts.wakeWindowMs ?? 8_000;
+  const wakeTailMs = opts.wakeTailMs ?? 900;
   const maxFailures = opts.maxConsecutiveSttFailures ?? 3;
   const listeners = new Set<(t: Transcript) => void>();
   const bytesPerMs = (input.format.sampleRate * input.format.channels * 2) / 1000;
@@ -67,6 +79,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
   let stopped = false;
   let streamMs = 0;                 // audio consumed so far, by byte count
   let armedUntilMs = wake ? -1 : Infinity;
+  let firstSinceWake = false;       // the next utterance to end is the first after a detection that replayed a pre-roll
   let session: SttSession | undefined;
   let utteranceStartMs = 0;
   let utteranceWall = 0;
@@ -147,6 +160,18 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
       } else {
         // Speech over, words not yet worked out: the interval a status light can show as "recognising".
         log({ event: "speech_ended", at_ms: Math.round(ev.atMs) });
+        const first = firstSinceWake;
+        firstSinceWake = false;
+        if (first && ev.atMs - utteranceStartMs <= wakeTailMs) {
+          // The end of the wake word, replayed, and then a pause: not a command. Nothing is recognised, and the
+          // person gets the whole window again for the sentence they are about to say.
+          const s = session;
+          session = undefined;
+          await s?.abort().catch(() => {});
+          armedUntilMs = streamMs + wakeWindowMs;
+          log({ event: "wake_tail", audio_duration_ms: Math.round(ev.atMs - utteranceStartMs) });
+          continue;
+        }
         await closeSession(ev.atMs, now());
         if (wake) armedUntilMs = -1;       // one command per wake word
       }
@@ -159,6 +184,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
     arm() {
       if (!wake) return;
       armedUntilMs = streamMs + wakeWindowMs;
+      firstSinceWake = false;               // nothing is replayed here, so a short utterance is an answer ("yes"), not a tail
       vad?.reset();
       recent.length = 0; recentMs = 0;      // what was heard before the host asked is not the answer
       log({ event: "armed", reason: "host", at_ms: Math.round(streamMs) });
@@ -201,6 +227,7 @@ export function createPipeline(opts: PipelineOptions): Pipeline {
               // then this chunk — so the command starts where the person started it, not where the detector decided.
               const replay = recent.map((r) => r.chunk);
               recent.length = 0; recentMs = 0;
+              firstSinceWake = Boolean(vad) && preRollMs > 0 && wakeTailMs > 0;
               if (vad && preRollMs > 0) {      // a detector that did not ask for a replay gets the old behaviour: audio resumes after the word
                 for (const old of replay) await handleVad(vad.accept(old));
                 await handleVad(vad.accept(chunk));

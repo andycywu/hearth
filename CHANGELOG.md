@@ -770,6 +770,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The wake word's own tail is no longer taken for the command (2026-11-13).** The unexplained result of the
+  day before — the same clip heard whole at the start of a file and cut to 800 ms behind five seconds of silence
+  — was a pause. The detector answered 0.2 s earlier in the second case, so the 800 ms it asks to have replayed
+  held the end of "hearth"; the comma after it outlasted the voice detector's 600 ms of patience; and the result,
+  about 200 ms of sound, went to the recogniser as the one command a wake word allows. It came back `hearth sweet
+  heart` and `Barth Swing`, the model went looking for an app by that name, and "switch to HDMI 3" was never
+  listened to. Anyone who says the word, waits a beat and then speaks would get this. Now the first utterance
+  after a detection that is no longer than `wakeTailMs` (900 ms: the detector's trailing quiet and at most ~300 ms
+  of sound) is dropped without being recognised or uploaded, the window is opened again in full, and the terminal
+  says `only the wake word so far — still listening for the command`. An utterance after the host arms the
+  pipeline is not subject to it — "yes" is short and is an answer. It is a threshold on a duration, so a one-word
+  command barked straight after the wake word could be mistaken for a tail; if that is seen, the window is still
+  open and the number is an option. 1387 tests.
+
 - **A one-shot command on a box with the voice on exits again (2026-11-13).** `hearth "switch to HDMI 4"` on the
   Pi answered in eight seconds and then sat there until it was killed, six minutes later. The config has the voice
   on, so the listener starts loading its models (10–20 s on a Pi 3B) while the typed command runs; the command
