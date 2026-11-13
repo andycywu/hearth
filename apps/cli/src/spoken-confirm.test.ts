@@ -66,6 +66,38 @@ describe("a question and its answer", () => {
     expect(q.confirm(hdmi3)).toBeUndefined();                   // no turn is in progress
   });
 
+  // 2026-11-13: the owner's "yes" was written `есть`, the question was dropped, and the model replied in Russian.
+  it("an answer that was not understood is asked for once more, and the question is kept", () => {
+    const q = createQuestions();
+    q.begin("switch to HDMI 3", spoken("switch to HDMI 3"));
+    q.confirm(hdmi3);
+    q.end({ retry: false });
+    expect(q.language()).toBe("en");
+    const again = q.begin("есть", spoken("есть"));
+    expect(again.reply).toBe("Sorry — yes or no?");
+    expect(q.end({ retry: false })).toBeUndefined();
+    expect(q.pending()).toBe(true);                             // still waiting; the loop re-opens the recogniser
+    const yes = q.begin("Yes.", spoken("Yes."));
+    expect(yes.command).toBe("switch to HDMI 3");
+    expect(q.confirm(hdmi3)).toBe(true);
+    q.end({ retry: false });
+    expect(q.language()).toBeUndefined();
+  });
+
+  it("is asked again only once, and in the language of the question", () => {
+    const q = createQuestions();
+    q.begin("切到 HDMI 3", spoken("切到 HDMI 3"));
+    q.confirm(hdmi3);
+    q.end({ retry: false });
+    expect(q.language()).toBe("zh");
+    expect(q.begin("Chinese letter", spoken("Chinese letter")).reply).toBe("抱歉，請說「好」或「不要」。");
+    const second = q.begin("still nothing", spoken("still nothing"));
+    expect(second.reply).toBeUndefined();                       // now it is a sentence of its own
+    expect(second.command).toBe("still nothing");
+    q.end({ retry: false });
+    expect(q.pending()).toBe(false);
+  });
+
   it("anything else drops the question and is a sentence of its own", () => {
     const q = createQuestions();
     q.begin("switch to HDMI 3", spoken("switch to HDMI 3"));

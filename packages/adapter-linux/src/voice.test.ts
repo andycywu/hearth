@@ -251,6 +251,18 @@ describe("a transcript and how sure the service was", () => {
     expect(seen).toEqual([{ text: "切到 HDMI 3", confidence: 0.91, language: "zh", model: "whisper-turbo" }]);
   });
 
+  // 2026-11-13: a one-second "yes" with no language named came back as `есть`.
+  it("asks the host, per recording, what language to expect — and names none when the host has no view", async () => {
+    const fetchImpl = reply({ text: "Yes" });
+    let expecting: string | undefined = "en";
+    const transcribe = createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl, languageHint: () => expecting });
+    await transcribe(new Uint8Array([0]), fmt);
+    expecting = undefined;
+    await transcribe(new Uint8Array([0]), fmt);
+    const languages = fetchImpl.mock.calls.map((call) => (call[1].body as FormData).get("language"));
+    expect(languages).toEqual(["en", null]);
+  });
+
   it("never makes up a confidence the service did not give", async () => {
     for (const confidence of [null, "high", 1.7, -0.1, undefined]) {
       const seen: TranscriptResult[] = [];

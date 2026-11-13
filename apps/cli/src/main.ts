@@ -119,6 +119,9 @@ async function main(): Promise<number> {
     if (s && "error" in s) { stderr.write(`hearth: ${flag}: ${s.error}
 `); return 2; }
   }
+  // A question a spoken turn ends on — "Switch to HDMI 3? Say yes or no." — and the next utterance that answers it
+  // (spoken-confirm.ts). A typed turn is still asked at the terminal; `--yes` still answers everything.
+  const questions = createQuestions();
   // The last transcript and what the service said about it — its confidence is what lets a spoken sentence change the room.
   let lastHeard: TranscriptResult | undefined;
   const transcriber: OpenAiTranscriberOptions | undefined = asrService && !("error" in asrService)
@@ -128,6 +131,9 @@ async function main(): Promise<number> {
         ...(asrService.apiKey ? { apiKey: asrService.apiKey } : {}),
         ...(asrService.verbose ? { verbose: true, prompt: recognitionPrompt(opts.wakeWord) } : {}),
         onResult: (r) => { lastHeard = r; },
+        // While a question waits, the answer is listened for in the language it was asked in: a one-second "yes"
+        // is too little for a recogniser to tell a language from, and it guessed Russian (2026-11-13).
+        languageHint: () => questions.language(),
       }
     : undefined;
   const speaker = ttsService && !("error" in ttsService) ? ttsService : undefined;
@@ -229,9 +235,6 @@ async function main(): Promise<number> {
     );
   }
 
-  // A question a spoken turn ends on — "Switch to HDMI 3? Say yes or no." — and the next utterance that answers it
-  // (spoken-confirm.ts). A typed turn is still asked at the terminal; `--yes` still answers everything.
-  const questions = createQuestions();
   const askTerminal = confirmer(opts);
 
   const agent = new Agent({

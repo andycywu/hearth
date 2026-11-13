@@ -15,11 +15,14 @@
  *
  *  - It approves **one request** — the tool and the arguments that were asked about — on a re-run of the sentence
  *    that asked. If the re-run wants something else, that is asked about in turn.
- *  - Only a whole utterance that *is* an answer counts ("yes", "好的", "不要"). "Yes, and turn it up" is a new
- *    sentence; it drops the question and is handled as one.
+ *  - Only a whole utterance that *is* an answer counts ("yes", "好的", "不要"). A sentence a skill knows ("turn it
+ *    up") is a new command; it drops the question and is handled as one. Anything else — a cough, a mishearing —
+ *    is asked about once more ("Sorry — yes or no?") and then dropped: the owner's first spoken "yes" was written
+ *    `есть` by the recogniser, the question was thrown away, and the model answered the Russian word in Russian.
  *  - The original sentence still has to pass the spoken-text gate (spoken-guess.ts) on the re-run. A yes consents to
  *    the action; it does not vouch for words that were not clear.
  */
+import { matchSkill } from "@hearthkit/core";
 import type { Utterance } from "./spoken-guess.js";
 
 export type SpokenAnswer = "yes" | "no";
@@ -77,6 +80,8 @@ interface Pending {
   utterance: Utterance | undefined;
   approve: AskedRequest | undefined;
   until: number;
+  /** The answer was not understood once already; the question has been repeated. */
+  reasked?: boolean;
 }
 
 export interface TurnStart {
@@ -91,6 +96,8 @@ export interface TurnStart {
 export interface Questions {
   /** True while a question is waiting for its answer. */
   pending(): boolean;
+  /** The language the waiting question was asked in — `zh` or `en` — for a recogniser that takes a hint. */
+  language(): "zh" | "en" | undefined;
   /** Start a turn. Anything that is not an answer to a waiting question drops the question. */
   begin(command: string, utterance: Utterance | undefined): TurnStart;
   /**
@@ -120,6 +127,11 @@ export function createQuestions(o: { now?: () => number; windowMs?: number } = {
   return {
     pending: () => waiting() !== undefined,
 
+    language() {
+      const q = waiting();
+      return q ? (CJK.test(q.command) ? "zh" : "en") : undefined;
+    },
+
     begin(command, utterance) {
       const question = waiting();
       pending = undefined;
@@ -127,6 +139,12 @@ export function createQuestions(o: { now?: () => number; windowMs?: number } = {
       if (question && said === "no") {
         turn = undefined;
         return { command, utterance, reply: CJK.test(question.command) || CJK.test(command) ? "好，沒有變更。" : "OK. Nothing was changed." };
+      }
+      if (question && said === undefined && !question.reasked && !matchSkill(command)) {
+        // Not an answer and not a command anyone could name: ask once more, and keep the question.
+        turn = undefined;
+        pending = { ...question, reasked: true, until: now() + windowMs };
+        return { command, utterance, reply: CJK.test(question.command) ? "抱歉，請說「好」或「不要」。" : "Sorry — yes or no?" };
       }
       turn = question && said === "yes"
         ? { command: question.command, utterance: question.utterance, approve: question.approve }

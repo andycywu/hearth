@@ -382,6 +382,13 @@ export interface OpenAiTranscriberOptions {
   model?: string;
   apiKey?: string;
   /** `zh`, `en`; absent lets the service detect it. */
+  /**
+   * The language to expect for the next recording, when the host knows better than the recogniser can guess; it
+   * wins over `language`. A one-second "yes" gives a recogniser almost nothing to detect a language from — on
+   * 2026-11-13 the owner's "yes", answering a question asked in English, came back as `есть`, and the reply to
+   * that was in Russian. The host knows which language it just asked in.
+   */
+  languageHint?: () => string | undefined;
   language?: string;
   /** Words to bias recognition towards: the wake word, "HDMI", app names. */
   prompt?: string;
@@ -412,7 +419,9 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     const form = new FormData();
     form.append("file", new Blob([audio as BlobPart], { type: "audio/wav" }), "capture.wav");
     form.append("model", opts.model ?? "whisper-1");
-    if (opts.language) form.append("language", opts.language);
+    // Asked per recording: what language to expect can depend on what was just said to the person.
+    const language = opts.languageHint?.() ?? opts.language;
+    if (language) form.append("language", language);
     if (opts.prompt) form.append("prompt", opts.prompt);
     if (opts.verbose) form.append("response_format", "verbose_json");
     const res = await doFetch(`${base}/audio/transcriptions`, {

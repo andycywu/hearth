@@ -779,6 +779,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A "yes" heard as Russian (2026-11-13).** The owner's third session, the first with a person answering a
+  question. "Volume up" and "volume down" were skills now and ran, verified, in 15 and 14 s; three turns and no
+  capture overrun. Then "switch to HDMI 3", the question, and the owner's "yes" — which the recogniser wrote as
+  `есть`. No language is named to it, and a second of audio is almost nothing to detect one from. `есть` is not an
+  answer, so the question was dropped, the word went to the model, and the model answered in Russian; the "hearth
+  yes" a minute later found no question waiting and was answered in Russian too. Nothing was switched, which is
+  the part that held. Two changes: while a question waits, the recogniser is told the language it was asked in
+  (`languageHint`, asked per recording; nothing is named otherwise), and an utterance that is neither an answer
+  nor a sentence a skill knows no longer throws the question away — it is asked once more, "Sorry — yes or no?",
+  and only a second miss drops it. A command a skill knows still replaces the question at once. Not yet heard
+  with a person; whether the hint makes a short "yes" come back as `Yes` is the service's to show. 1397 tests.
+
 - **"Volume up" is a sentence Hearth knows (2026-11-13).** The owner's second live session: "hearth, volume up",
   heard correctly both times, and neither time acted on. No trigger knew the phrase — the list had "louder" and
   "turn it up" — so the sentence went to the model, the model proposed `set_volume(32)`, the recogniser's

@@ -229,3 +229,11 @@ Living Room
   `no_allowed_audio_capability — No allowed speech target supports this language and speed`; English without a
   pace was spoken by the service. Afterwards, at `b008c5b` (the capture drained continuously), a minute on the
   real microphone with nobody speaking: listening, no capture error, a clean stop.
+- **2026-11-13, the owner's third session (`hearth-live`, at `63dbb40`).** Five turns, no capture error — the
+  first session to get past three. `hearth volume up` (1.9 s of audio, 5.6 s to recognise): `Done:
+  tv.audio.set_volume(level=45)`, 15.2 s. `hearth volume down` (5.9 s): `Done: ...(level=35)`, 13.7 s. `hearth
+  switch to HDMI 3` (4.0 s): the question, 7.1 s, the recogniser re-armed. The owner's "yes" (1.4 s of audio,
+  6.2 s to recognise) came back **`есть`**; the question was dropped, the model replied in Russian, 12.7 s. "hearth
+  yes" at 85.0 s, heard as `hearth yes`: no question waiting, answered in Russian again. The input was not
+  switched. English replies were in the service's voice; the Russian ones were not checked. `get_throttled`
+  `0x50000` at start.

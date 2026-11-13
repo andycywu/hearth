@@ -34,7 +34,9 @@ Two more bars stand between the words and the room, both in
   is run again and still has to pass the spoken-text gate. Only an utterance
   that is wholly a yes or a no is an answer — yes, yeah, ok, sure, go ahead,
   好, 好的, 是的, 對, 可以 / no, cancel, never mind, 不要, 不用, 取消, 算了, and
-  the few like them in the file.
+  the few like them in the file. A sentence a skill knows replaces the question;
+  anything else is asked about once more ("Sorry — yes or no?") before the
+  question is dropped.
 
 And every action ends in one of four words — `verified`, `unverified`,
 `unsupported`, `failed` — from a read-back where one exists, never from the
