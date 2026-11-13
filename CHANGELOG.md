@@ -27,6 +27,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The pace, asked again a day later (2026-11-13).** The owner reported the speech route fixed, so the same
+  sentence was asked for from the Pi at five paces. No pace or `speed: 1`, English: a 24 kHz WAV (3.0–4.4 s of
+  audio, answered in 4.4–9.1 s; one `503 audio_providers_unavailable` in four). `speed` 0.6, 0.8 and 1.25: `403
+  audio_provider_not_allowed — This Agent Key does not allow that speech provider`, every time. And two Chinese
+  sentences got that same 403 at **every** pace, including none — so a pace, and Chinese, now route to a provider
+  the Pi's key is not allowed to use. That is the service's to change, not the box's. What the box can do it now
+  does: the retry without a pace no longer looks for the word "speed" in a 400 — the refusal changed its wording
+  in a day — but asks again on any 4xx and lets the answer decide: answered without a pace, the pace was the
+  reason and is dropped for the run; refused both ways, the first refusal stands, espeak-ng says the sentence, and
+  the pace is kept for the next one. So English replies are in the service's voice at its own speed, and Chinese
+  replies are espeak-ng until the key is allowed. 1382 tests.
+
 - **The yes and the no, on the Pi against the set (2026-11-12).** A recording of "hearth, switch to HDMI 3", then
   a synthetic "yes" two seconds later, played in as the microphone: the box asked "Switch to HDMI 3? Say yes or
   no.", re-opened the recogniser, heard `Yes`, and answered `Done: tv.input.switch(source=hdmi3)` from the set's

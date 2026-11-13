@@ -478,7 +478,8 @@ export interface OpenAiSpeechOptions {
   speed?: number;
   /**
    * Told once, when the service refuses the pace and the sentence is asked for again without one. Found 2026-11-12:
-   * ModelPilot's speech route began answering `400 Only speed=1 is supported`, and because any failure falls back to
+   * ModelPilot's speech route began answering `400 Only speed=1 is supported` (and on 2026-11-13 a 403 instead:
+   * a pace routed to a provider the key was not allowed), and because any failure falls back to
    * espeak-ng, a box configured for a slower voice spoke every reply in the robot's. A natural voice at its own pace
    * is closer to what was asked for than a slow robot, so the pace is what gives way.
    */
@@ -518,12 +519,17 @@ export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): Speech
   });
   return async (text) => {
     let res = await ask(text, pace);
-    if (res.status === 400 && pace !== undefined) {
+    if (res.status >= 400 && res.status < 500 && pace !== undefined) {
+      // Was it the pace? The service has said so two ways in three days — `400 Only speed=1 is supported`, then
+      // `403 This Agent Key does not allow that speech provider` once a pace routed to a provider the key may not
+      // use — so the wording is not what is tested. The sentence is asked for again without a pace: if that is
+      // answered, the pace was the reason and is not asked for again; if it is refused too, the first refusal stands.
+      const status = res.status;
       const why = (await res.text()).slice(0, 200);
-      if (!/speed/i.test(why)) throw new Error(`speech failed: 400 ${why}`);
+      res = await ask(text, undefined);
+      if (!res.ok) throw new Error(`speech failed: ${status} ${why}`);
       opts.onPaceRefused?.(why);
       pace = undefined;
-      res = await ask(text, undefined);
     }
     if (!res.ok) throw new Error(`speech failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
     const audio = new Uint8Array(await res.arrayBuffer());

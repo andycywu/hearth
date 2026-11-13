@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { encodeWav } from "@hearthkit/edge-voice";
 import { createLocalListener, type LocalListener } from "./local-listener.js";
 
@@ -45,6 +45,10 @@ function fakeHelper(dir: string, fireAfterMs: number | undefined): string {
 }
 
 let server: Server | undefined;
+// Each test plays a 3.5 s recording at its own pace and starts a helper process, so it takes 4-5 s when the machine is
+// idle. Under the default 5 s limit three of them timed out on a busy afternoon (2026-11-13) with nothing wrong.
+vi.setConfig({ testTimeout: 20_000 });
+
 let listener: LocalListener | undefined;
 afterEach(async () => {
   await listener?.stop().catch(() => {});

@@ -319,6 +319,38 @@ describe("speech from a service, espeak-ng when it fails", () => {
     expect(refused[0]).toMatch(/Only speed=1/);
   });
 
+  // 2026-11-13: the same refusal came back as a 403 about the provider a pace routes to, with no "speed" in it.
+  it("a pace refused in other words — a 403 about the provider — is still the pace when the sentence is answered without one", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      bodies.push(body);
+      return "speed" in body
+        ? new Response("{" + '"error":{"code":"audio_provider_not_allowed","message":"This Agent Key does not allow that speech provider."}}', { status: 403 })
+        : new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } });
+    }) as unknown as typeof fetch;
+    const refused: string[] = [];
+    const say = createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl, speed: 0.8, onPaceRefused: (why) => refused.push(why) });
+    expect((await say("one")).length).toBe(48);
+    expect((await say("two")).length).toBe(48);
+    expect(bodies.map((b) => b.speed)).toEqual([0.8, undefined, undefined]);
+    expect(refused).toEqual([expect.stringMatching(/does not allow that speech provider/)]);
+  });
+
+  it("a sentence refused with and without a pace fails with the first refusal, and the pace is kept for the next one", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetchImpl = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      return new Response("{" + '"error":{"message":"This Agent Key does not allow that speech provider."}}', { status: 403 });
+    }) as unknown as typeof fetch;
+    const refused: string[] = [];
+    const say = createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl, speed: 0.8, onPaceRefused: (why) => refused.push(why) });
+    await expect(say("好，沒有變更。")).rejects.toThrow(/403.*does not allow/);
+    await expect(say("再一句")).rejects.toThrow(/403/);
+    expect(bodies.map((b) => b.speed)).toEqual([0.8, undefined, 0.8, undefined]);
+    expect(refused).toEqual([]);
+  });
+
   it("a 400 that is not about the pace is still a failure, and a pace of 1 is not sent at all", async () => {
     const bad = (async () => new Response("{\"error\":{\"message\":\"input is empty\"}}", { status: 400 })) as unknown as typeof fetch;
     await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: bad, speed: 0.8 })("x")).rejects.toThrow(/400.*input is empty/);
