@@ -779,6 +779,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **"Volume up" is a sentence Hearth knows (2026-11-13).** The owner's second live session: "hearth, volume up",
+  heard correctly both times, and neither time acted on. No trigger knew the phrase — the list had "louder" and
+  "turn it up" — so the sentence went to the model, the model proposed `set_volume(32)`, the recogniser's
+  confidence was under the bar, and the spoken-text gate refused it; 29 s and 28 s a turn to be told to say it
+  again. "Set volume to 35" then worked in 12 s, verified, because that one was a skill. The gate did what it is
+  for; the list was missing the most ordinary way to ask. `louder` and `quieter` now take volume up / down, turn
+  the volume up / down, turn up / down the volume, raise / lower the volume, 音量大一點 / 小一點, 音量調大 / 調小,
+  音量調高 / 調低, 聲音大一點 / 小一點; and "volume up to N" / "volume down to N" are `set_volume`, ahead of them, so
+  a level that was named is not taken for a step of ten. The same session ended with the capture overrun fixed in
+  the entry below, on the build before that fix. 1394 tests.
+
 - **The box no longer goes deaf after one slow sentence (2026-11-13).** The owner's first live sentence of the
   day was heard, answered — and then `listening stopped — arecord stopped capturing from "default": overrun!!!
   (at least 6744 ms long)`, `xrun: prepare error: Input/output error`. The recogniser had taken 12.8 s. The

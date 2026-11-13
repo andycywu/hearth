@@ -179,7 +179,9 @@ export const SKILLS: Skill[] = [
     id: "set_volume",
     description: "Set the volume to a level someone names",
     // `音量掉到` is what the recogniser wrote for `音量調到` on two days running; it is a spelling of the same sound.
-    triggers: ["volume to", "set the volume", "音量調到", "音量掉到", "音量設為", "音量設定為", "音量調成", "音量開到"],
+    // "volume up to" / "volume down to" name a level, so they are here, ahead of `louder` and `quieter`, which would
+    // otherwise take "turn the volume down to 20" for a step of ten.
+    triggers: ["volume to", "volume up to", "volume down to", "set the volume", "音量調到", "音量掉到", "音量設為", "音量設定為", "音量調成", "音量開到"],
     goal: (params) => ({
       id: "volume_set",
       params,
@@ -204,7 +206,14 @@ export const SKILLS: Skill[] = [
     id: "quieter",
     description: "Turn the volume down relative to where it is now",
     // `笑聲一點` is `小聲一點` as the recogniser wrote it on 2026-11-10 and again on 11-12 (xiào for xiǎo).
-    triggers: ["quieter", "小聲", "小聲一點", "笑聲一點", "笑聲疑點", "turn it down", "轉小聲"],
+    // "volume down" and its kin were added on 2026-11-13: the owner said "hearth, volume up" twice at the Pi, no
+    // trigger knew the phrase, the sentence went to the model, and the spoken-text gate refused what it proposed —
+    // twice, 28 s a turn. The most ordinary way to ask was the one that did not work.
+    triggers: [
+      "quieter", "小聲", "小聲一點", "笑聲一點", "笑聲疑點", "turn it down", "轉小聲",
+      "volume down", "turn the volume down", "turn down the volume", "lower the volume",
+      "音量小一點", "音量調小", "音量調低", "聲音小一點",
+    ],
     blocked: "I can't tell how loud it is right now.",
     resolve: async (params, ctx) => {
       // Look only if we do not already know — the whole point of the World Model
@@ -232,7 +241,11 @@ export const SKILLS: Skill[] = [
   {
     id: "louder",
     description: "Turn the volume up relative to where it is now",
-    triggers: ["louder", "大聲", "大聲一點", "turn it up", "轉大聲"],
+    triggers: [
+      "louder", "大聲", "大聲一點", "turn it up", "轉大聲",
+      "volume up", "turn the volume up", "turn up the volume", "raise the volume",
+      "音量大一點", "音量調大", "音量調高", "聲音大一點",
+    ],
     blocked: "I can't tell how loud it is right now.",
     resolve: async (params, ctx) => {
       if (!ctx.world.known(W.tvVolume)) await ctx.observe("tv.audio.get_volume");

@@ -219,3 +219,13 @@ Living Room
   audio_provider_not_allowed`) — the owner asked why it was a robot's voice. Then the capture died: `arecord
   stopped capturing from "default": overrun!!! (at least 6744.156 ms long)`, `xrun: prepare error: Input/output
   error`. Nothing had read the microphone during the 12.8 s wait. `get_throttled` `0x50000` at start.
+- **2026-11-13, the owner's second session (`hearth-live`, still at `7183d41`).** Three sentences in English.
+  "hearth, volume up" at 42.0 s: heard as `hearth volume up` (2.0 s of audio, 4.2 s to recognise); not a skill, so
+  the model was asked, proposed `set_volume(level=32)`, and the spoken-text gate refused it; the reply was spoken
+  by the service 17.8 s into a 29.3 s turn. The same sentence at 61.9 s: heard the same, refused the same, 27.6 s.
+  "hearth, set volume to 35" at 91.8 s: heard exactly (3.0 s, 6.4 s to recognise), `Done:
+  tv.audio.set_volume(level=35)` from the read-back, 12.2 s — and then `arecord ... overrun!!! (at least 444.961 ms
+  long)`, `xrun: prepare error`, and the box was deaf again. The speech route's refusal of a pace now reads
+  `no_allowed_audio_capability — No allowed speech target supports this language and speed`; English without a
+  pace was spoken by the service. Afterwards, at `b008c5b` (the capture drained continuously), a minute on the
+  real microphone with nobody speaking: listening, no capture error, a clean stop.

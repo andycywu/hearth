@@ -65,3 +65,21 @@ describe("what a hosted recogniser really wrote (ModelPilot, ten clips, 2026-11-
     expect(matchSkill("go full screen")?.skill.id).toBe("picture_fullscreen");
   });
 });
+
+// 2026-11-13, the owner at the Pi: "hearth, volume up", twice, and nothing knew the phrase.
+describe("the ordinary ways to ask for more or less volume", () => {
+  it("are skills, in English and Chinese, as a recogniser writes them", () => {
+    for (const up of ["volume up", "Hearth volume up", "Volume up.", "turn the volume up", "Turn up the volume, please", "raise the volume", "音量大一點", "音量调大", "音量調高", "声音大一点"]) {
+      expect(matchSkill(up)?.skill.id, up).toBe("louder");
+    }
+    for (const down of ["volume down", "Volume down.", "turn the volume down", "turn down the volume", "lower the volume", "音量小一點", "音量调小", "音量調低", "声音小一点"]) {
+      expect(matchSkill(down)?.skill.id, down).toBe("quieter");
+    }
+  });
+
+  it("a level that was named is a level, not a step", () => {
+    expect(matchSkill("turn the volume down to 20")?.skill.id).toBe("set_volume");
+    expect(matchSkill("volume up to 35")?.skill.id).toBe("set_volume");
+    expect(matchSkill("set volume to 35")?.skill.id).toBe("set_volume");
+  });
+});
