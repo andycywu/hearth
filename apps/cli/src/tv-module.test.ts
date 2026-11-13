@@ -90,6 +90,53 @@ describe("withTv", () => {
   });
 });
 
+describe("a television module that does not answer", () => {
+  const never = () => new Promise<never>(() => {});
+
+  it("fails the call within the bound, naming it, instead of holding the turn", async () => {
+    const platform = withTv(createWebAdapter(), {
+      system: { setVolume: never, getVolume: async () => 20 },
+      display: { getLayout: never, setLayout: async () => {} },
+      navigation: { sendKey: never } as unknown as NonNullable<TvModule["navigation"]>,
+    }, { timeoutMs: 40 });
+    await expect(platform.system.setVolume(10)).rejects.toThrow("the television did not answer setVolume within 40 ms");
+    await expect(platform.display!.getLayout()).rejects.toThrow("the television did not answer getLayout within 40 ms");
+    await expect((platform.navigation as unknown as { sendKey(k: string): Promise<void> }).sendKey("ok")).rejects.toThrow(/did not answer sendKey/);
+    // A call that does answer is untouched, and a refusal is still the module's own error.
+    expect(await platform.system.getVolume()).toBe(20);
+  });
+
+  it("keeps the typed refusal and the module's own errors as they were thrown", async () => {
+    const platform = withTv(createWebAdapter(), {
+      system: {
+        powerStandby: async () => { throw new TvUnsupportedError("standby", "this set has no network standby"); },
+        setMute: async () => { throw new Error("socket closed"); },
+      },
+    }, { timeoutMs: 40 });
+    await expect(platform.system.powerStandby()).rejects.toBeInstanceOf(TvUnsupportedError);
+    await expect(platform.system.setMute(true)).rejects.toThrow("socket closed");
+  });
+
+  it("a spoken 'turn it down' to a set that has gone quiet is a failed step said in a sentence, not a hang", async () => {
+    let volume = 30;
+    const box = createWebAdapter();
+    const platform = withTv(box, { system: { getVolume: async () => volume, setVolume: never } }, { timeoutMs: 40 });
+    await platform.init();
+    const agent = new Agent({ platform, llm: createScriptedClient(), confirm: async () => true });
+    await agent.probeCapabilities();
+    const reply = await answer(agent, "turn it down");
+    expect(reply).toMatch(/Couldn't tv\.audio\.set_volume/);
+    expect(reply).toMatch(/did not answer setVolume within 40 ms/);
+    expect(volume).toBe(30);
+    volume = 30;
+  });
+
+  it("a set that cannot be reached at start stops the start within its own bound", async () => {
+    const platform = withTv(createWebAdapter(), { init: never }, { initTimeoutMs: 40 });
+    await expect(platform.init()).rejects.toThrow("the television did not answer init within 40 ms");
+  });
+});
+
 describe("loadTvModule", () => {
   it("builds the TV from createTv(env)", async () => {
     let seen: Record<string, string | undefined> | undefined;

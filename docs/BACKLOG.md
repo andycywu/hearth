@@ -95,7 +95,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-02 — ModelPilot speech integration
 
-- **Status:** BLOCKED on ModelPilot serving `/v1/audio/transcriptions` and `/v1/audio/speech`; Hearth's side is built against a mock that says so.
+- **Status:** PARTIAL (was BLOCKED). **2026-11-10:** both endpoints are live and the Pi uses them (`--asr modelpilot --tts modelpilot`); `verbose_json` carries a confidence. **2026-11-12:** ten synthetic clips replayed through the hosted recogniser, every one acted on correctly at least once across three runs — and the confidence (0.59–0.85) did not tell a right transcript from a wrong one. **2026-11-13:** the speech route refuses a pace and refuses Chinese with this box's key (`403 audio_provider_not_allowed`); the box retries without a pace and falls to espeak-ng otherwise; the routing is ModelPilot's to fix. MISSING: the two `hearth modelpilot check` rows against the hosted service, a retry-once on the speech path, error rates on real recordings.
 - **Priority:** P0.
 - **Scope:** when the endpoints land, make the mock match what shipped, add two rows to `hearth modelpilot check`, and measure from the Pi: recognition error rate on the ten recorded commands in Chinese, English and mixed; speech first-byte latency. Add a bounded retry (one, on `unreachable` and `5xx`, never on `429`) to the speech path to match the chat path. On any failure, recognition says so and speech falls to espeak-ng, as now. Streaming speech where the service offers it; otherwise WAV, as now. **Out of scope:** choosing providers (ModelPilot's), training a wake word, a LAN whisper server (superseded by this item).
 - **Dependencies:** ModelPilot ships the endpoints and a `confidence`; HEA-P0-01 for clean recordings to measure against.
@@ -108,7 +108,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-03 — Voice experience
 
-- **Status:** PARTIAL. espeak-ng answers; natural speech waits on P0-02; the hardware limits are partly known.
+- **Status:** PARTIAL. espeak-ng answers; ModelPilot's voice answers in English (heard by the owner 2026-11-10; Chinese is refused by the service as of 2026-11-13, see P0-02); `--tts-speed` exists and slows espeak-ng, and the service's voice only when the service takes a pace. MISSING: fixed-reply clips, latency numbers, a failed playback as a failed step.
 - **Priority:** P0.
 - **Scope:** voice and speed configurable (`config.json`, `hearth setup`); first-audio latency measured from the Pi for espeak-ng and ModelPilot TTS, typed and spoken; playback failure reported as a failed step, not silence; pre-recorded clips for the ~20 fixed replies so a device command answers in under a second offline. Document the two hardware findings — the television lowering its volume during long HDMI audio, and ReSpeaker output through PipeWire — and decide whether replies route to the Pi's own speaker or the set. **Do not assume a TTS voice speaks Chinese** until a sample has been listened to through Hearth. **Out of scope:** a persistent audio player (removes the per-sentence gap; P1), custom voices.
 - **Dependencies:** HEA-P0-02 for natural speech; a listener.
@@ -134,7 +134,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P0-05 — TV device adapter from the Pi
 
-- **Status:** PARTIAL. CEC power and discovery real; input over CEC mock-only; the private network module drives one development set; no IR, no ADB.
+- **Status:** PARTIAL. CEC power and discovery real; input over CEC mock-only; the private network module drives one development set; no IR, no ADB. **2026-11-13:** every call into a television module is bounded (6 s a command, 15 s to connect); a module that never answers is a `failed` step that names the call, not a held turn. MISSING: providers per action in `hearth report`, a safe stop for an in-flight action, the CEC input switch on a real set.
 - **Priority:** P0.
 - **Scope:** capability detection at start (which of CEC, the module, nothing, can do each action) reported in `hearth report`; a command timeout per action (CEC already has one per `cec-ctl` call; the module needs one); a retry limit (the executor's fallback list is the mechanism — pin it to at most one retry per route); a safe stop that cancels an in-flight action when the voice loop is interrupted; `unsupported` for anything no provider offers. Try the CEC input switch on a real set. **Out of scope:** IR (no hardware), ADB from the Pi (the development set is driven by the module), a retail Titan or Tizen set over the network (private, and not yet possible).
 - **Dependencies:** the television on the bench; the private module for the development set.
@@ -214,7 +214,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P1-04 — Device task benchmark
 
-- **Status:** PARTIAL. Ten commands and a replay tool exist; one run, synthetic voices, 4/10.
+- **Status:** PARTIAL. Ten commands and a replay tool exist; four runs with synthetic voices (2026-11-04: 4/10 on the on-box recogniser; 2026-11-12 through ModelPilot: 4/10, 7/10, then the four that had failed 4/4). No second speaker, no repetitions, no P95, nothing in CI.
 - **Priority:** P1.
 - **Scope:** the ten commands (power, three inputs, volume up/down/absolute, mute/unmute, status) recorded by at least two people in zh, en and mixed; five repetitions each per run; report verified success rate, P95 speech-end → action and speech-end → first sound, recovery rate after an injected failure, and cost per verified task from ModelPilot's metadata. Run against the simulator in CI and against the set by hand. **Out of scope:** comparing televisions (M2 and the matrix do that).
 - **Dependencies:** HEA-P0-02 (the recogniser being measured), HEA-P1-01, HEA-P1-03.

@@ -89,23 +89,55 @@ const SYSTEM_KEYS: (keyof SystemControl)[] = [
  * Per method rather than per slot: a module that can read and set the volume but not put the set in standby leaves
  * `powerStandby` to whatever the box answers, rather than the whole `system` slot being one or the other.
  */
-export function withTv(base: PlatformProvider, tv: TvModule): PlatformProvider {
+export function withTv(base: PlatformProvider, tv: TvModule, opts: { timeoutMs?: number; initTimeoutMs?: number } = {}): PlatformProvider {
+  const timeoutMs = opts.timeoutMs ?? TV_CALL_TIMEOUT_MS;
   const system = { ...base.system };
   for (const key of SYSTEM_KEYS) {
     const fn = tv.system?.[key];
-    if (typeof fn === "function") (system as Record<string, unknown>)[key] = fn;
+    if (typeof fn === "function") {
+      (system as Record<string, unknown>)[key] = bounded(key, timeoutMs, (fn as (...a: unknown[]) => unknown).bind(tv.system));
+    }
   }
-  const display = tv.display ?? base.display;
+  const display = tv.display ? boundedAll(tv.display, timeoutMs) : base.display;
   const provider: PlatformProvider = {
     ...base,
     system,
-    navigation: tv.navigation ?? base.navigation,
+    navigation: tv.navigation ? boundedAll(tv.navigation, timeoutMs) : base.navigation,
     ...(display ? { display } : {}),
     has: (cap) => hasCapability(provider, cap),
     init: async () => {
       await base.init();
-      await tv.init?.();
+      if (tv.init) await bounded("init", opts.initTimeoutMs ?? TV_INIT_TIMEOUT_MS, tv.init.bind(tv))();
     },
   };
   return provider;
+}
+
+/**
+ * How long a television module has to answer one call. A module is somebody else's code talking to a set over a
+ * network; one that never answers used to hold the turn — and the microphone behind it — for as long as it liked.
+ * Past the bound the call fails with a sentence that names it, the step is `failed`, and the box is listening again.
+ * The module's own promise is left to finish or not; what it eventually says is not used.
+ */
+export const TV_CALL_TIMEOUT_MS = 6_000;
+/** Connecting is allowed longer than a command: it happens once, and a set waking from standby is slow to answer. */
+export const TV_INIT_TIMEOUT_MS = 15_000;
+
+function bounded<A extends unknown[]>(name: string, ms: number, fn: (...args: A) => unknown): (...args: A) => Promise<unknown> {
+  return (...args) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`the television did not answer ${name} within ${ms} ms`)), ms);
+    Promise.resolve().then(() => fn(...args)).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err: unknown) => { clearTimeout(timer); reject(err instanceof Error ? err : new Error(String(err))); },
+    );
+  });
+}
+
+/** Every function member of a module's slot, bounded; anything else it carries is passed through. */
+function boundedAll<T extends object>(slot: T, ms: number): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(slot)) {
+    out[key] = typeof value === "function" ? bounded(key, ms, (value as (...a: unknown[]) => unknown).bind(slot)) : value;
+  }
+  return out as T;
 }

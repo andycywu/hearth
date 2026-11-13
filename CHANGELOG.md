@@ -27,6 +27,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A television module that does not answer no longer holds the turn (2026-11-13).** `--tv-module` loads
+  somebody else's code talking to a set over a network, and nothing bounded it: a call that never came back kept
+  the turn open, and with it the microphone, for as long as it liked. Every call the module supplies — volume,
+  mute, input, standby, keys, the picture's layout — now has 6 seconds, and connecting at start has 15. Past the
+  bound the call fails with `the television did not answer setVolume within 6000 ms`, the step is `failed` with
+  that sentence in the reply, and the box is listening again. The module's own errors and its typed
+  `unsupported` pass through untouched. Backlog HEA-P0-05, the timeout. Tested with a module whose calls never
+  resolve; not yet seen against a real set that has gone quiet. 1391 tests.
+
 - **The pace, asked again a day later (2026-11-13).** The owner reported the speech route fixed, so the same
   sentence was asked for from the Pi at five paces. No pace or `speed: 1`, English: a 24 kHz WAV (3.0–4.4 s of
   audio, answered in 4.4–9.1 s; one `503 audio_providers_unavailable` in four). `speed` 0.6, 0.8 and 1.25: `403
@@ -782,7 +791,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   says `only the wake word so far — still listening for the command`. An utterance after the host arms the
   pipeline is not subject to it — "yes" is short and is an answer. It is a threshold on a duration, so a one-word
   command barked straight after the wake word could be mistaken for a tail; if that is seen, the window is still
-  open and the number is an option. 1387 tests.
+  open and the number is an option. Replayed on the Pi with the file that showed it: the tail was dropped, `Switch to HDMI 3` was heard whole, and the set switched after a spoken yes. 1387 tests.
 
 - **A one-shot command on a box with the voice on exits again (2026-11-13).** `hearth "switch to HDMI 4"` on the
   Pi answered in eight seconds and then sat there until it was killed, six minutes later. The config has the voice

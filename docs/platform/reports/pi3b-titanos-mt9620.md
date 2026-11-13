@@ -200,3 +200,16 @@ Living Room
   explained: five seconds of digital silence before the English clip cut the utterance after the wake word to
   800 ms, twice; and a typed one-shot command with the voice on in the config did not exit. `get_throttled` was
   `0x50000` before and after every run.
+- **2026-11-13, afternoon, nobody in the room, the Pi's sink muted.** Three things from the day before, re-run.
+  (1) The speech route, asked for one sentence at five paces with the Pi's own key: English with no pace or
+  `speed: 1` came back as a 24 kHz WAV (3.0–4.4 s of audio, 4.4–9.1 s to answer, one `503` in four); `speed` 0.6,
+  0.8 and 1.25 were each `403 audio_provider_not_allowed`; two Chinese sentences were that 403 at every pace,
+  including none. So English replies are in the service's voice at its own speed and Chinese replies are
+  espeak-ng, until the key is allowed the provider those requests route to. (2) At `835d9b1`,
+  `hearth "switch to HDMI 4"` typed as a one-shot with the voice on in the config: `Done`, spoken by the service,
+  `pipeline_stopped`, exit 0 after 30 s with nothing left running — it had been killed by hand after six minutes
+  the day before. (3) At `3bbb079`, the file that lost its command — five seconds of digital silence, the
+  `en-hdmi3` clip, a "yes" two seconds later: wake at 6.5 s as before, then `only the wake word so far — still
+  listening for the command` in place of an 800 ms upload, `Switch to HDMI 3` heard whole (2.1 s of audio, 6.1 s
+  to recognise), the question, `Yes`, and `Done: tv.input.switch(source=hdmi3)` from the set's read-back. The set
+  was put back on HDMI 4 afterwards. `get_throttled` was `0x50000` throughout.
