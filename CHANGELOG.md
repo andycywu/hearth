@@ -779,6 +779,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The box no longer goes deaf after one slow sentence (2026-11-13).** The owner's first live sentence of the
+  day was heard, answered — and then `listening stopped — arecord stopped capturing from "default": overrun!!!
+  (at least 6744 ms long)`, `xrun: prepare error: Input/output error`. The recogniser had taken 12.8 s. The
+  microphone was read on demand, the pipeline does not ask for audio while it waits for a transcript, so the pipe
+  filled, `arecord` overran, could not restart the ReSpeaker's driver, and exited. Every replay from a file had
+  passed, because a file does not overrun. `arecord` is now drained continuously whatever the consumer is doing,
+  and only the newest two seconds of unread audio are kept — what piles up during a turn is the room while nobody
+  is listening, which nothing wants. Tested with a process that keeps writing while the consumer is away; the fix
+  has not yet been through a slow recognition with a person at the microphone. 1392 tests.
+
 - **The wake word's own tail is no longer taken for the command (2026-11-13).** The unexplained result of the
   day before — the same clip heard whole at the start of a file and cut to 800 ms behind five seconds of silence
   — was a pause. The detector answered 0.2 s earlier in the second case, so the 800 ms it asks to have replayed

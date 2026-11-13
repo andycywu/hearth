@@ -61,6 +61,35 @@ describe("arecord microphone input", () => {
     await expect(collect(input.open())).rejects.toThrow(/could not be started/);
   });
 
+  // 2026-11-13, live: the pipeline waited 12.8 s for a recogniser, nothing read the pipe, and arecord died of an overrun.
+  it("drains arecord while the consumer is busy, keeps only the newest audio, and carries on when it comes back", async () => {
+    let produced = 0;
+    let release: () => void = () => {};
+    const more = new Promise<void>((r) => { release = r; });
+    const spawn: Spawner = () => ({
+      stdout: (async function* () {
+        for (let i = 0; i < 50; i++) { produced++; yield Uint8Array.from([i, 0, i, 0]); }      // 50 chunks of two samples
+        await more;
+        yield Uint8Array.from([99, 0]);
+      })(),
+      stderr: () => "",
+      kill: () => {},
+      exit: Promise.resolve(0),
+    });
+    // Room for 8 bytes: two chunks. 16 kHz mono is 32 bytes a millisecond, so a quarter of a millisecond.
+    const input = createArecordInput({ device: "default", format: FORMAT, spawn, maxBufferedMs: 0.25 });
+    const it = input.open()[Symbol.asyncIterator]();
+    expect(Array.from((await it.next()).value as Uint8Array)).toEqual([0, 0, 0, 0]);
+    await new Promise((r) => setTimeout(r, 20));                // the consumer is away; the process keeps writing
+    expect(produced).toBe(50);                                   // and every write was taken: no back-pressure, no overrun
+    expect(Array.from((await it.next()).value as Uint8Array)).toEqual([48, 0, 48, 0]);   // the newest two are what is left
+    expect(Array.from((await it.next()).value as Uint8Array)).toEqual([49, 0, 49, 0]);
+    release();
+    expect(Array.from((await it.next()).value as Uint8Array)).toEqual([99, 0]);
+    await input.close();
+    expect((await it.next()).done).toBe(true);
+  });
+
   it("kills the process on close", async () => {
     const s = scripted([]);
     const input = createArecordInput({ device: "default", format: FORMAT, spawn: s.spawn });

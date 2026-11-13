@@ -213,3 +213,9 @@ Living Room
   listening for the command` in place of an 800 ms upload, `Switch to HDMI 3` heard whole (2.1 s of audio, 6.1 s
   to recognise), the question, `Yes`, and `Done: tv.input.switch(source=hdmi3)` from the set's read-back. The set
   was put back on HDMI 4 afterwards. `get_throttled` was `0x50000` throughout.
+- **2026-11-13, later, the owner at the Pi (`hearth-live`, at `7183d41`).** One sentence, in Chinese. Wake at
+  120.5 s; heard as `hearth 小爐生日快樂` (1.4 s of audio, **12.8 s** to recognise); answered in Chinese through the
+  router in 7.1 s; spoken by espeak-ng, because the speech route refuses Chinese with this key (`403
+  audio_provider_not_allowed`) — the owner asked why it was a robot's voice. Then the capture died: `arecord
+  stopped capturing from "default": overrun!!! (at least 6744.156 ms long)`, `xrun: prepare error: Input/output
+  error`. Nothing had read the microphone during the 12.8 s wait. `get_throttled` `0x50000` at start.

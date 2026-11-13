@@ -126,7 +126,7 @@ discovered rather than declared; then ask 「我要打 PS5」), `?skills=weather
 (example skill), `?modelpilot=enforce` with `window.__MODELPILOT_API_KEY__` set (ModelPilot; otherwise the offline brain).
 
 ```bash
-pnpm test           # 1391 tests
+pnpm test           # 1392 tests
 pnpm bench          # agent-loop latency (p50/p95 per turn)
 ```
 
@@ -379,7 +379,7 @@ has no third-party dependencies at all.**
 | Runtime | **Node.js ≥ 20** for tooling; the agent itself runs in the TV's WebView | |
 | Package manager | **pnpm 9** workspaces + TypeScript project references | One repo, ~20 packages, real build ordering |
 | Bundler | **esbuild** — one ESM file per target, minified, with feature flags folded out | Fast, and its `define` is what removes optional code |
-| Tests | **Vitest** — 1391 tests, including one that builds the bundle and weighs it | |
+| Tests | **Vitest** — 1392 tests, including one that builds the bundle and weighs it | |
 | Lint | **ESLint 10** flat config with `typescript-eslint` | |
 | UI | Hand-written DOM / Canvas 2D. No framework, no CSS library | A framework would be larger than the agent |
 | Models | **ModelPilot**, and only ModelPilot — it routes to the provider and holds the providers' keys; the offline scripted brain answers when no key is provisioned | One credential per device, no provider key on a television or a Pi; see [ModelPilot integration](docs/modelpilot-integration.md) |
@@ -398,7 +398,7 @@ on retail TV hardware yet.**
 
 | | |
 |---|---|
-| Core, HAL, 7 adapters, world model, planner, policy, perception | ✅ done, 1391 tests |
+| Core, HAL, 7 adapters, world model, planner, policy, perception | ✅ done, 1392 tests |
 | Packaging for all three OSes | ✅ verified (.apk / signed .wgt / .ipk) |
 | Android TV emulator bring-up + acceptance run | ✅ passes |
 | Goal mode on the Android TV emulator | ✅ device graph → plan → verify, through logcat |
