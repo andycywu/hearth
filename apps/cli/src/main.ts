@@ -254,7 +254,7 @@ async function main(): Promise<number> {
     return runReport(opts, platform, {
       out: (text) => { stdout.write(text); },
       err: (text) => { stderr.write(text); },
-    });
+    }, { tv });
   }
 
   // What is in the room, and what this box can reach past the television —

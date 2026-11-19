@@ -23,6 +23,9 @@ import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { CliOptions } from "./args.js";
 import { assembleRoom, type RoomDeps } from "./room.js";
 
+import { actionProviders, providerNotes } from "./providers.js";
+import type { TvModule } from "./tv-module.js";
+
 export interface ReportIo {
   out: (text: string) => void;
   err: (text: string) => void;
@@ -53,11 +56,15 @@ export async function runReport(
   opts: CliOptions,
   platform: PlatformProvider,
   io: ReportIo,
-  deps: Omit<RoomDeps, "persist"> = {},
+  deps: Omit<RoomDeps, "persist"> & {
+    /** The television module this run drives the set through, if any — so the report can say which actions are its. */
+    tv?: TvModule | undefined;
+  } = {},
 ): Promise<number> {
   const log = (line: string): void => { if (!opts.quiet) io.err(`hearth: ${line}\n`); };
 
-  const room = await assembleRoom(opts, platform, { ...deps, persist: false });
+  const { tv, ...roomDeps } = deps;
+  const room = await assembleRoom(opts, platform, { ...roomDeps, persist: false });
   for (const note of [...room.notes, ...room.tree]) log(note);
 
   // No model. The four scenarios are the deterministic planner's territory, and
@@ -88,6 +95,8 @@ export async function runReport(
       ? "gated steps were approved automatically (`--yes`)"
       : "gated steps were declined — nobody was here to approve them; re-run with `--yes` to let them run",
     ...room.notes.map((n) => `transport: ${n}`),
+    // Who performs each action, read from the graph the probe has just corrected — and "nothing" where nothing can.
+    ...providerNotes(actionProviders(agent.capabilities, { tv, platform: opts.platform })),
   ];
 
   const report = await collectDeviceReport({

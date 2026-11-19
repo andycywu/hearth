@@ -41,6 +41,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **`hearth report` says who performs each action, or that nothing does (2026-11-19).** A Pi beside a
+  television reaches it three ways at once — its own audio stack, HDMI-CEC, a module that talks to the set over
+  the network — and which of them answers "set the volume" was only discoverable by reading the code. The
+  report's notes now carry it, one line per provider: `performed by the television module (…): read the volume,
+  set the volume, …`, `performed by HDMI-CEC: turn on the television, …`, `performed by nothing — <the probe's
+  reason>: launch an application`. It is read from the capability graph after the boot probe, so it is what the
+  planner will use. One thing it states that the graph does not know: on a Pi with no television module the
+  volume it sets is **the box's own audio, not the television's** — the commonest way for a `verified` volume
+  change to leave the room exactly as loud as before. Backlog HEA-P0-05, the provider half
+  (`apps/cli/src/providers.ts`). 1452 tests.
+
 - **Each turn is written down on the box, with how long each part took (2026-11-19).** The owner's live sessions
   had been read off pasted scrollback, and "7 to 15 seconds a turn, 4 to 6 of it recognition" was arithmetic done
   by eye; a latency cannot be brought down by something that does not keep it. On a real box each turn now appends
