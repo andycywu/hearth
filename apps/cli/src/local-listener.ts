@@ -52,6 +52,8 @@ export async function createLocalListener(
     kws?: KwsSettings | undefined;
     /** Called when the detector hears the wake word, before the rest is recognised — with the word it heard, when the detector says. */
     onWake?: ((keyword?: string) => void) | undefined;
+    /** Called with each recognised utterance's timings: how much audio there was and how long it took to become words. */
+    onRecognised?: ((info: { audioMs: number; recogniseMs: number }) => void) | undefined;
   },
 ): Promise<LocalListener> {
   const { config, warnings } = resolveEdgeVoiceConfig(env);
@@ -102,6 +104,7 @@ export async function createLocalListener(
     log: (e: LogEvent) => {
       // The ring first, and whatever the terminal shows: a light is the only status a person across the room has.
       if (e.event === "wake") { opts.onWake?.(lastKeyword); lastKeyword = undefined; }
+      if (e.event === "stt_result") opts.onRecognised?.({ audioMs: Number(e.audio_duration_ms), recogniseMs: Number(e.stt_latency_ms) });
       const state = ringForPipelineEvent(e);
       if (state) void opts.ring?.show(state).catch(() => { /* a ring that cannot be written must not stop listening */ });
       if (opts.quiet) return;

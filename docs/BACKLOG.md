@@ -201,7 +201,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P1-03 — Device trajectory recording
 
-- **Status:** PARTIAL. Step results, planning cost and policy decisions are emitted as events; nothing is written down.
+- **Status:** PARTIAL. **2026-11-19:** each turn is appended to `~/.local/state/hearth/turns.jsonl` with its steps, outcomes, expected/actual and five stage timings; `hearth turns` summarises (median, p95), `--forget` deletes, `--no-turn-log` keeps none; never audio, words omitted under `--quiet-transcripts`, two files of 1 MB at most. MISSING: the world's state before and after, the wake → end-of-speech interval, planning tokens and ModelPilot's cost metadata, a section in `hearth report`, and a record actually written on the Pi.
 - **Priority:** P1.
 - **Scope:** an append-only local record per turn: initial state (world summary), goal, each action, observation, next state, verification outcome with expected/actual, latency per stage (wake → end of speech → transcript → plan → action → read-back → first sound), and cost (planning tokens, ModelPilot cost metadata when present). Stored under `~/.local/state/hearth/`, rotated, readable by `hearth report`. **Never** raw audio or video; the recognised words only if `--quiet-transcripts` is off. **Out of scope:** uploading anything (M3's `--submit` is a separate, opt-in decision).
 - **Dependencies:** HEA-P0-06 (fields), HEA-P1-02 (stage boundaries).

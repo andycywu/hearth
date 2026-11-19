@@ -135,6 +135,34 @@ retention period for the raw per-call rows (aggregate and drop, rather than keep
 forever), a documented reset path, and a line in the privacy notice the OEM ships.
 None of that is code; all of it is a prerequisite to switching a fleet on.
 
+## The record a box keeps of its own turns
+
+Separate from everything above, and never sent anywhere: since 2026-11-19 a box
+writes one line per turn to `~/.local/state/hearth/turns.jsonl`
+(`apps/cli/src/turn-log.ts`). It exists so that the time a turn takes can be
+measured rather than estimated from a terminal.
+
+What is in a line: the time, an opaque session id, whether the turn was spoken
+or typed, the session's language, the words that were acted on, each step with
+its outcome and what the device read back, the reply, and how long each stage
+took. What is never in it: audio, a picture, a credential, the install id. A
+record is built from named fields, and anything that is not text, a number or a
+flag is dropped before it is written.
+
+It is the household's, and theirs to see and to delete:
+
+- `hearth turns` prints how many turns there are, how they ended and the median
+  and 95th-percentile time of each stage.
+- `hearth turns --forget` deletes it.
+- `--no-turn-log` (or `HEARTH_TURN_LOG=0`) keeps none at all.
+- `--quiet-transcripts` leaves out what was said and what was answered, and
+  keeps outcomes and timings.
+- It is bounded: two files of about a megabyte, the older replaced by the newer.
+
+No code in this repository uploads the file or reads it for any purpose but
+`hearth turns`. If that ever changes it will be a separate, opt-in command and a
+line in this section first.
+
 ## What this repo promises, and what changed
 
 `CONTRIBUTING.md` refuses "telemetry, analytics, or anything that phones home".

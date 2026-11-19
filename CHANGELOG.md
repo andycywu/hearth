@@ -41,6 +41,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Each turn is written down on the box, with how long each part took (2026-11-19).** The owner's live sessions
+  had been read off pasted scrollback, and "7 to 15 seconds a turn, 4 to 6 of it recognition" was arithmetic done
+  by eye; a latency cannot be brought down by something that does not keep it. On a real box each turn now appends
+  one line to `~/.local/state/hearth/turns.jsonl` (`apps/cli/src/turn-log.ts`): when, which conversation, spoken
+  or typed, the session's language, the words acted on, each step with its outcome and what was read back, the
+  reply, whether it ended on a question, whether the reply fell to the other voice and why — and five times: the
+  length of the recording, end of speech → transcript, transcript → reply, start → first sound, the whole turn.
+  `hearth turns` reads it back as counts and a median and p95 per stage; `hearth turns --forget` deletes it;
+  `--no-turn-log` keeps none. It is the household's data: it stays on the box, nothing in the repository sends or
+  reads it elsewhere, it holds no audio, picture or credential (anything that is not text, a number or a flag is
+  dropped on the way in), `--quiet-transcripts` leaves the words out, and it is bounded to two files of a megabyte.
+  A record that cannot be written never fails a turn. Backlog HEA-P1-03, the first half: not yet in it are the
+  world's state before and after, the wake → end-of-speech interval, planning tokens and ModelPilot's cost
+  metadata. Not yet written on the Pi, which was unreachable on the day. 1445 tests.
+
 - **A conversation has a language, and the box is what remembers it (2026-11-13).** The Russian reply was three
   guesses in a row: the recogniser from one clip, the model from one message, the speech route from one reply —
   each from scratch, none told what conversation it was in. Decided with the owner: the box holds a **session**

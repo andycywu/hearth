@@ -12,6 +12,10 @@ export interface CliOptions {
   quiet: boolean;
   /** `--quiet-transcripts`: log that something was heard and what came of it, never the words. */
   quietTranscripts: boolean;
+  /** `hearth turns`: read back what this box recorded about its turns, or with `--forget`, delete it. See turn-log.ts. */
+  turns?: "show" | "forget";
+  /** `--no-turn-log` / `HEARTH_TURN_LOG=0`: keep no record of turns on this box. */
+  noTurnLog?: boolean;
   /** Answer confirmation prompts without asking. Needed when stdin is a pipe. */
   yes: boolean;
   json: boolean;
@@ -174,6 +178,7 @@ export const MODELPILOT_ONLY =
  * ModelPilot credential and nothing else.
  */
 export function parseArgs(argv: string[], env: Record<string, string | undefined> = {}): CliOptions {
+  let forget = false;      // `--forget`, which only `hearth turns` takes
   const opts: CliOptions = {
     commands: [],
     platform: "mock",
@@ -253,6 +258,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (list) opts.languages = list;
     else opts.warnings.push(`HEARTH_LANGUAGES must be language codes separated by commas, like "zh,en" (got "${env.HEARTH_LANGUAGES}") — ignored`);
   }
+  if (env.HEARTH_TURN_LOG === "0") opts.noTurnLog = true;
   if (env.HEARTH_WAKE) opts.wakeWord = env.HEARTH_WAKE;
   if (env.HEARTH_WAKE_DETECTOR) {
     const d = env.HEARTH_WAKE_DETECTOR.trim().toLowerCase();
@@ -287,6 +293,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "-v": case "--version": opts.version = true; break;
       case "-q": case "--quiet": opts.quiet = true; break;
       case "--quiet-transcripts": opts.quietTranscripts = true; break;
+      case "--no-turn-log": opts.noTurnLog = true; break;
+      case "--forget": forget = true; break;
       case "-y": case "--yes": opts.yes = true; break;
       case "--json": opts.json = true; break;
       case "--platform": {
@@ -476,6 +484,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     opts.commands = [];
     if (extra.length) opts.errors.push(`lab takes no commands (got: ${extra.join(", ")})`);
   }
+  if (opts.commands[0] === "turns") {
+    opts.turns = forget ? "forget" : "show";
+    const extra = opts.commands.slice(1);
+    opts.commands = [];
+    if (extra.length) opts.errors.push(`turns takes no commands (got: ${extra.join(", ")})`);
+  } else if (forget) {
+    opts.errors.push("--forget belongs to `hearth turns`");
+  }
   if (opts.commands[0] === "ring") {
     opts.ringTool = opts.commands.slice(1);
     opts.commands = [];
@@ -550,6 +566,8 @@ USAGE
   hearth [options]                   interactive; one command per line
   hearth report [options]            probe this box, run the scenarios, print a
                                      Hearth Report section (markdown)
+  hearth turns [--forget]            what this box recorded about its turns: how many, how they ended, how long
+                                     each stage took. --forget deletes the record. Nothing in it leaves the box
   hearth setup [options]             look at this box, write ~/.config/hearth/
                                      config.json, say what it can do (linux)
   hearth lab [--listen lan] [--port N] [--no-open]
@@ -596,6 +614,9 @@ OPTIONS
                           $HEARTH_MIC_GAIN). The HAT comes up at 0 dB every boot; measured 12 on 2026-11-10
       --vad-threshold <x> the voice detector's bar, rms as a fraction of full scale (or $HEARTH_VAD_THRESHOLD).
                           Default 0.01; set it between the room's quiet floor and speech (V1 in VOICE_TEST_PLAN.md)
+      --no-turn-log       keep no record of turns on this box (or $HEARTH_TURN_LOG=0). By default each turn's
+                          outcome and timings are appended to ~/.local/state/hearth/turns.jsonl; with
+                          --quiet-transcripts the words are left out of it
       --languages <list>  the languages this household speaks, most-used first, e.g. zh,en (or $HEARTH_LANGUAGES).
                           A conversation is held in one of them; a transcript in any other script is a mishearing
       --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 20;

@@ -37,6 +37,7 @@ import { recognitionPrompt, resolveSpeechService, type SpeechService } from "./s
 import type { OpenAiTranscriberOptions, TranscriptResult } from "@hearthkit/adapter-linux";
 import { answerTurn, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
 import { createQuestions } from "./spoken-confirm.js";
+import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turnLogDir, type TurnRecord } from "./turn-log.js";
 import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
 import { configAsEnv, loadConfig } from "./config.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
@@ -57,6 +58,18 @@ async function main(): Promise<number> {
   for (const problem of opts.errors) stderr.write(`hearth: ${problem}\n`);
   if (opts.errors.length) { stderr.write("try --help\n"); return 2; }
   for (const warning of opts.warnings) stderr.write(`hearth: ${warning}\n`);
+
+  // `hearth turns` reads back, or deletes, what this box wrote down about its turns. It needs nothing else.
+  if (opts.turns) {
+    const dir = turnLogDir(settings);
+    if (opts.turns === "forget") {
+      const removed = await forgetTurns(dir);
+      stdout.write(removed ? `Deleted the record of turns in ${dir}.\n` : `There was no record of turns in ${dir}.\n`);
+    } else {
+      stdout.write(summarizeTurns(await readTurns(dir)));
+    }
+    return 0;
+  }
 
   // `hearth setup` looks at the box directly; it does not need the agent.
   if (opts.setup) {
@@ -131,6 +144,17 @@ async function main(): Promise<number> {
   if (opts.languages?.length && !opts.quiet && !opts.json) {
     stderr.write(`hearth: languages ${opts.languages.join(", ")} — a conversation is held in one of them and ends after ${SESSION_IDLE_MS / 1000} s of quiet\n`);
   }
+  // What each turn was and how long each part took, kept on this box and nowhere else (turn-log.ts). Only on a real
+  // box: a run against the mock television is a demonstration, not something a household did.
+  const turnLog = opts.platform === "linux" && !opts.noTurnLog && !opts.report
+    ? createTurnLog({
+        dir: turnLogDir(settings), redact: opts.quietTranscripts,
+        onError: (message) => { stderr.write(`hearth: turns are not being recorded (${message})\n`); },
+      })
+    : undefined;
+  // The last utterance's timings from the pipeline, and why the last reply fell to the other voice, for the record.
+  let lastTimings: { audioMs: number; recogniseMs: number } | undefined;
+  let lastFallback: string | undefined;
   // The last transcript and what the service said about it — its confidence is what lets a spoken sentence change the room.
   let lastHeard: TranscriptResult | undefined;
   const transcriber: OpenAiTranscriberOptions | undefined = asrService && !("error" in asrService)
@@ -181,6 +205,7 @@ async function main(): Promise<number> {
       local = await createLocalListener({ ...settings }, { err: (t) => { stderr.write(t); } }, {
         quiet: opts.quiet || opts.json, ring, recogniser, ...(kws?.ok ? { kws: kws.settings } : {}),
         // The television module is loaded after the listener, so the wake is told through a late-bound teller.
+        onRecognised: (info) => { lastTimings = info; },
         onWake: (keyword) => {
           // The first evidence of what language this conversation is in, and it arrives before any recognition.
           if (session.touch("spoken")) startFresh?.();
@@ -210,6 +235,7 @@ async function main(): Promise<number> {
   try {
     platform = await openPlatform(opts, local, tv, {
       transcriber, speaker,
+      onFallback: (reason) => { lastFallback = reason; },
       speechFields: (text) => ({ session_id: session.id(), language: languageOfReply(session, text), ...(session.languages().length ? { languages: session.languages() } : {}) }),
     });
   } catch (err) {
@@ -313,6 +339,15 @@ async function main(): Promise<number> {
     // A "yes" to a waiting question becomes the sentence the question was about, with the consent it asked for; a
     // "no" is answered here and now; anything else is a new sentence and the question lapses.
     if (session.touch(from?.spoken ? "spoken" : "typed")) startFresh?.();
+    const began = Date.now();
+    const timings = from?.spoken ? lastTimings : undefined;
+    lastTimings = undefined;
+    lastFallback = undefined;
+    const record: TurnRecord = {
+      at: new Date(began).toISOString(), session: session.id(), from: from?.spoken ? "spoken" : "typed",
+      ...(from?.spoken && lastHeard?.confidence !== undefined ? { confidence: lastHeard.confidence } : {}),
+      ms: { ...(timings && Number.isFinite(timings.audioMs) ? { audio: timings.audioMs } : {}), ...(timings && Number.isFinite(timings.recogniseMs) ? { recognise: timings.recogniseMs } : {}) },
+    };
     const turn = questions.begin(said, from?.spoken ? { text: said, confidence: lastHeard?.confidence } : undefined);
     const command = turn.command;
     spokenNow = turn.utterance;
@@ -339,7 +374,7 @@ async function main(): Promise<number> {
       // When the first word is actually handed to the speaker, counted from the start of the turn — the number a person
       // waits, and the same one whether the reply was streamed or not, so the two can be compared.
       let firstSpeechMs: number | undefined;
-      const noteFirstSpeech = (): void => { firstSpeechMs ??= Date.now() - turnStart; };
+      const noteFirstSpeech = (): void => { firstSpeechMs ??= Date.now() - turnStart; record.ms.firstSound ??= Date.now() - began; };
       const live = opts.streamSpeech && voice
         ? createStreamSpeaker(async (sentence) => {
             noteFirstSpeech();
@@ -361,6 +396,11 @@ async function main(): Promise<number> {
         const question = questions.end(result);
         asking = question !== undefined;
         output = question ?? result.text;
+        record.ms.answer = Date.now() - began;
+        record.heard = command;
+        record.reply = output;
+        if (result.record.length) { record.steps = result.record; record.outcomes = outcomesOf(result.record); }
+        if (asking) record.asked = true;
       } finally { off?.(); }
       stdout.write(opts.json
         ? JSON.stringify({ ok: true, input: command, output }) + "\n"
@@ -388,8 +428,14 @@ async function main(): Promise<number> {
       const message = err instanceof Error ? err.message : String(err);
       if (opts.json) stdout.write(JSON.stringify({ ok: false, input: command, error: message }) + "\n");
       else stderr.write(`hearth: ${message}\n`);
+      record.error = message;
       await ring?.show("failed");
     } finally {
+      record.ms.turn = Date.now() - began;
+      if (session.language()) record.language = session.language()!;
+      if (lastFallback) record.speechFallback = lastFallback;
+      record.heard ??= command;
+      await turnLog?.write(record);
       spokenNow = undefined;
       questions.abandon();               // a turn that threw leaves no half-open question; a no-op otherwise
       questions.spoken();                // the window to answer starts when the question has been heard, not when it was written
@@ -506,6 +552,8 @@ async function openPlatform(
   opts: CliOptions, local?: LocalListener, tv?: TvModule,
   speech: {
     transcriber?: OpenAiTranscriberOptions | undefined; speaker?: SpeechService | undefined;
+    /** Told when a reply had to be spoken by espeak-ng instead of the service, and why. */
+    onFallback?: ((reason: string) => void) | undefined;
     /** What each spoken sentence's request also says: the session it belongs to and the language it is in. */
     speechFields?: ((text: string) => Record<string, unknown>) | undefined;
   } = {},
@@ -547,8 +595,10 @@ async function openPlatform(
                       onPaceRefused: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (the speech service does not take a pace, so its voice speaks at its own: ${reason})
 `); },
                     }),
-                    onSpeechFallback: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (espeak-ng instead: ${reason})
-`); },
+                    onSpeechFallback: (reason: string) => {
+                      speech.onFallback?.(reason);
+                      if (!opts.quiet && !opts.json) stderr.write(`  🔊 (espeak-ng instead: ${reason})\n`);
+                    },
                   }
                 : {}),
             },

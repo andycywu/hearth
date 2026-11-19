@@ -193,6 +193,22 @@ describe("--serve and --asr local", () => {
   });
 });
 
+describe("hearth turns", () => {
+  it("is a verb that reads the record back, and with --forget deletes it", () => {
+    expect(parseArgs(["turns"]).turns).toBe("show");
+    expect(parseArgs(["turns", "--forget"]).turns).toBe("forget");
+    expect(parseArgs(["turns", "volume up"]).errors[0]).toMatch(/turns takes no commands/);
+    expect(parseArgs(["--forget", "volume up"]).errors[0]).toMatch(/--forget belongs to/);
+    expect(parseArgs(["what turns are there"]).turns).toBeUndefined();     // a sentence, not the verb
+  });
+
+  it("recording can be turned off by a flag or the environment", () => {
+    expect(parseArgs([]).noTurnLog).toBeUndefined();
+    expect(parseArgs(["--no-turn-log"]).noTurnLog).toBe(true);
+    expect(parseArgs([], { HEARTH_TURN_LOG: "0" }).noTurnLog).toBe(true);
+  });
+});
+
 describe("--languages", () => {
   it("is the household's languages, most-used first, from a flag, the environment or the config", () => {
     expect(parseArgs(["--languages", "zh,en"]).languages).toEqual(["zh", "en"]);
