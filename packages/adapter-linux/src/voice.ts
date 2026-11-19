@@ -389,6 +389,8 @@ export interface OpenAiTranscriberOptions {
    * that was in Russian. The host knows which language it just asked in.
    */
   languageHint?: () => string | undefined;
+  /** More form fields for each request, asked per recording: `session_id`, `languages`. Empty values are left out. */
+  extraFields?: () => Record<string, string | undefined>;
   language?: string;
   /** Words to bias recognition towards: the wake word, "HDMI", app names. */
   prompt?: string;
@@ -422,6 +424,9 @@ export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcr
     // Asked per recording: what language to expect can depend on what was just said to the person.
     const language = opts.languageHint?.() ?? opts.language;
     if (language) form.append("language", language);
+    // What the host says about the conversation this recording belongs to (a session id, the languages to choose
+    // among). A service that does not know a field ignores it; measured against ModelPilot on 2026-11-13.
+    for (const [name, value] of Object.entries(opts.extraFields?.() ?? {})) if (value) form.append(name, value);
     if (opts.prompt) form.append("prompt", opts.prompt);
     if (opts.verbose) form.append("response_format", "verbose_json");
     const res = await doFetch(`${base}/audio/transcriptions`, {
@@ -493,6 +498,11 @@ export interface OpenAiSpeechOptions {
    * is closer to what was asked for than a slow robot, so the pace is what gives way.
    */
   onPaceRefused?: (reason: string) => void;
+  /**
+   * More fields for each request's JSON, asked per sentence: the language the sentence is in, so a service routes by
+   * what it is told rather than by what it guesses from the text, and the session it belongs to.
+   */
+  extraBody?: (text: string) => Record<string, unknown>;
   /** Give up on a service that has not answered by then, and let espeak-ng say it. Default 8000 ms. */
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -523,6 +533,7 @@ export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): Speech
     body: JSON.stringify({
       model: opts.model ?? "auto", input: text, voice: opts.voice ?? "default", response_format: "wav",
       ...(speed !== undefined ? { speed } : {}),
+      ...(opts.extraBody?.(text) ?? {}),
     }),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
   });

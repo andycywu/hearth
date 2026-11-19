@@ -50,8 +50,8 @@ export async function createLocalListener(
     recogniser?: Recogniser | undefined;
     /** Run this keyword spotter before recognition. Absent: no detector; the pipeline recognises everything the voice detector keeps. */
     kws?: KwsSettings | undefined;
-    /** Called when the detector hears the wake word, before the rest is recognised. */
-    onWake?: (() => void) | undefined;
+    /** Called when the detector hears the wake word, before the rest is recognised — with the word it heard, when the detector says. */
+    onWake?: ((keyword?: string) => void) | undefined;
   },
 ): Promise<LocalListener> {
   const { config, warnings } = resolveEdgeVoiceConfig(env);
@@ -76,10 +76,12 @@ export async function createLocalListener(
   }
 
   let wake: WakeWordDetector | undefined;
+  let lastKeyword: string | undefined;      // which wake word the detector last reported: the first evidence of a session's language
   if (opts.kws) {
     const k = opts.kws;
     wake = createKwsDetector({
       python: k.python, script: k.script, modelDir: k.modelDir, keywords: k.keywords,
+      onEvent: (e) => { if (e.event === "keyword" && typeof e.keyword === "string") lastKeyword = e.keyword; },
       ...(k.threshold !== undefined ? { threshold: k.threshold } : {}), ...(k.score !== undefined ? { score: k.score } : {}),
       ...(k.chunk !== undefined ? { chunk: k.chunk } : {}), ...(k.preRollMs !== undefined ? { preRollMs: k.preRollMs } : {}),
     });
@@ -99,7 +101,7 @@ export async function createLocalListener(
     rssMb: () => Math.round(process.memoryUsage.rss() / 1048576),
     log: (e: LogEvent) => {
       // The ring first, and whatever the terminal shows: a light is the only status a person across the room has.
-      if (e.event === "wake") opts.onWake?.();
+      if (e.event === "wake") { opts.onWake?.(lastKeyword); lastKeyword = undefined; }
       const state = ringForPipelineEvent(e);
       if (state) void opts.ring?.show(state).catch(() => { /* a ring that cannot be written must not stop listening */ });
       if (opts.quiet) return;

@@ -41,6 +41,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A conversation has a language, and the box is what remembers it (2026-11-13).** The Russian reply was three
+  guesses in a row: the recogniser from one clip, the model from one message, the speech route from one reply —
+  each from scratch, none told what conversation it was in. Decided with the owner: the box holds a **session**
+  and tells ModelPilot on every request; the service keeps no state (`apps/cli/src/session.ts`,
+  `docs/modelpilot-session-language.md`). A session starts when the box is addressed, lasts while people keep
+  talking, and ends after 60 s of quiet — and then the model's history is cleared, so nothing carries from one
+  person's exchange into the next. Its language is chosen inside the household's languages (`--languages zh,en`,
+  remembered by `hearth setup`): the wake word is the first evidence, heard before anything is recognised
+  (小爐小爐 is Chinese); a whole sentence confirms or changes it; a short answer never does. A spoken transcript
+  in a script none of those languages uses is a mishearing — "Sorry, I didn't catch that", in the session's
+  language, and it never reaches the model. The model is told the conversation's language with every request and
+  told that a message in another is most likely a recognition error; replies to device commands follow the
+  session's language rather than the look of one sentence. Recognition and speech requests now carry
+  `session_id`, `languages` and (speech always, recognition while a question waits) `language`; both routes were
+  measured to accept and ignore them, so they are sent before the service reads them. What is asked of ModelPilot
+  is in the new document: choose the language within the list, route speech by the language it is told, drop the
+  pace rather than refuse the sentence. Not yet run on the Pi. 1430 tests.
+
 - **A television module that does not answer no longer holds the turn (2026-11-13).** `--tv-module` loads
   somebody else's code talking to a set over a network, and nothing bounded it: a call that never came back kept
   the turn open, and with it the microphone, for as long as it liked. Every call the module supplies — volume,

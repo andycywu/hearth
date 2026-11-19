@@ -251,6 +251,16 @@ describe("a transcript and how sure the service was", () => {
     expect(seen).toEqual([{ text: "切到 HDMI 3", confidence: 0.91, language: "zh", model: "whisper-turbo" }]);
   });
 
+  it("sends what the host says about the conversation with every recording, and leaves out what it has no value for", async () => {
+    const fetchImpl = reply({ text: "Yes" });
+    const transcribe = createOpenAiTranscriber({
+      baseUrl: "http://mp/v1", fetchImpl, extraFields: () => ({ session_id: "hs-1", languages: "zh,en", nothing: undefined }),
+    });
+    await transcribe(new Uint8Array([0]), fmt);
+    const form = fetchImpl.mock.calls[0]![1].body as FormData;
+    expect([form.get("session_id"), form.get("languages"), form.get("nothing")]).toEqual(["hs-1", "zh,en", null]);
+  });
+
   // 2026-11-13: a one-second "yes" with no language named came back as `есть`.
   it("asks the host, per recording, what language to expect — and names none when the host has no view", async () => {
     const fetchImpl = reply({ text: "Yes" });
@@ -299,6 +309,17 @@ describe("speech from a service, espeak-ng when it fails", () => {
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer k");
     // No pace asked for: none sent, the service's own default stands.
     expect(JSON.parse(String(init.body))).not.toHaveProperty("speed");
+  });
+
+  it("tells the service what language each sentence is in and which conversation it belongs to", async () => {
+    const fetchImpl = vi.fn(async () => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } })) as unknown as typeof fetch;
+    const say = createOpenAiSpeechSynthesizer({
+      baseUrl: "http://mp/v1", fetchImpl, extraBody: (text) => ({ language: /[\u4e00-\u9fff]/.test(text) ? "zh" : "en", session_id: "hs-1" }),
+    });
+    await say("音量已調到 45。");
+    await say("The volume is now 45.");
+    const bodies = (fetchImpl as unknown as { mock: { calls: [string, RequestInit][] } }).mock.calls.map((call) => JSON.parse(String(call[1].body)) as Record<string, unknown>);
+    expect(bodies.map((b) => [b.language, b.session_id])).toEqual([["zh", "hs-1"], ["en", "hs-1"]]);
   });
 
   it("asks the service for the pace the one speed setting means, in the schema's multiple", async () => {

@@ -550,6 +550,13 @@ a new world path by default, with a test per category of thing that must not
 cross. The server-side half (retention, training use, tool egress) has to be
 implemented in ModelPilot before it can be claimed anywhere, and it is not.
 
+### Sessions and language
+
+Recognition and speech requests also carry `session_id`, `languages` and, where it is known, `language` — the
+conversation a request belongs to and the language it is in, held by the box and told to the service each time.
+What is sent, why, and what is asked of ModelPilot in return is in
+[`modelpilot-session-language.md`](modelpilot-session-language.md).
+
 ## Counting installs
 
 `x-hearth-install`, `x-hearth-runtime` and `x-hearth-mode` ride on requests that

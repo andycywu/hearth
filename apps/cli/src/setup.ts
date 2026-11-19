@@ -233,6 +233,7 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     ...(opts.micGain !== undefined ? { micGain: opts.micGain } : {}),
     ...(opts.ttsSpeed !== undefined ? { ttsSpeed: opts.ttsSpeed } : {}),
     ...(opts.vadThreshold !== undefined ? { vadThreshold: opts.vadThreshold } : {}),
+    ...(opts.languages?.length ? { languages: opts.languages } : {}),
     // `kws` only when it can actually start; a request that cannot be honoured leaves what was there alone and says so above.
     ...(wantKws && kwsConfig ? { wakeDetector: "kws" as const, kws: kwsConfig } : opts.wakeDetector === "transcript" ? { wakeDetector: "transcript" as const } : {}),
     writtenBy: `hearth setup, Node ${node}`,

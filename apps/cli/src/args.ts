@@ -119,6 +119,8 @@ export interface CliOptions {
   micGain?: number;
   /** `--vad-threshold <x>`: the energy VAD's bar, rms as a fraction of full scale (0 < x < 1). Absent: the VAD's default. */
   vadThreshold?: number;
+  /** The household's languages, most-used first (`zh,en`): the wall a session's language is chosen inside. See session.ts. */
+  languages?: string[];
   /** `--trust-speech`: act on whatever the recogniser heard, vouched for or not (spoken-guess.ts). Off by default. */
   trustSpeech?: boolean;
   /** `--tts modelpilot`: replies are spoken by ModelPilot's synthesiser, espeak-ng when it fails (speech-service.ts). */
@@ -246,6 +248,11 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     if (Number.isFinite(x) && x > 0 && x < 1) opts.vadThreshold = x;
     else opts.warnings.push(`HEARTH_VAD_THRESHOLD must be a fraction of full scale between 0 and 1 (got "${env.HEARTH_VAD_THRESHOLD}") — ignored`);
   }
+  if (env.HEARTH_LANGUAGES) {
+    const list = parseLanguages(env.HEARTH_LANGUAGES);
+    if (list) opts.languages = list;
+    else opts.warnings.push(`HEARTH_LANGUAGES must be language codes separated by commas, like "zh,en" (got "${env.HEARTH_LANGUAGES}") — ignored`);
+  }
   if (env.HEARTH_WAKE) opts.wakeWord = env.HEARTH_WAKE;
   if (env.HEARTH_WAKE_DETECTOR) {
     const d = env.HEARTH_WAKE_DETECTOR.trim().toLowerCase();
@@ -332,6 +339,14 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
         const x = Number(v);
         if (Number.isFinite(x) && x > 0 && x < 1) opts.vadThreshold = x;
         else opts.errors.push(`--vad-threshold must be a fraction of full scale between 0 and 1 (got "${v}")`);
+        break;
+      }
+      case "--languages": {
+        const v = takeValue("--languages");
+        if (v === undefined) break;
+        const list = parseLanguages(v);
+        if (list) opts.languages = list;
+        else opts.errors.push(`--languages must be language codes separated by commas, like "zh,en" (got "${v}")`);
         break;
       }
       case "--wake": { const v = takeValue("--wake"); if (v !== undefined) opts.wakeWord = v.trim() || undefined; break; }
@@ -581,6 +596,8 @@ OPTIONS
                           $HEARTH_MIC_GAIN). The HAT comes up at 0 dB every boot; measured 12 on 2026-11-10
       --vad-threshold <x> the voice detector's bar, rms as a fraction of full scale (or $HEARTH_VAD_THRESHOLD).
                           Default 0.01; set it between the room's quiet floor and speech (V1 in VOICE_TEST_PLAN.md)
+      --languages <list>  the languages this household speaks, most-used first, e.g. zh,en (or $HEARTH_LANGUAGES).
+                          A conversation is held in one of them; a transcript in any other script is a mishearing
       --led-brightness <n> the ring's brightness, percent of its built-in levels (or $HEARTH_LED_BRIGHTNESS). Default 20;
                           "make your lights brighter" changes it too, and keeps it
       --wake <word>       act only on what is said after this word is heard;
@@ -644,3 +661,9 @@ EXAMPLES
   hearth --platform linux "mute"
   echo "what's the volume?" | hearth --json --yes
 `;
+
+/** `zh,en` / `zh-TW, en` → the list; undefined when any entry is not a language code. */
+export function parseLanguages(value: string): string[] | undefined {
+  const list = value.split(/[,，\s]+/).map((l) => l.trim()).filter(Boolean);
+  return list.length && list.every((l) => /^[a-z]{2,3}([-_][a-z0-9]{2,8})*$/i.test(l)) ? list : undefined;
+}

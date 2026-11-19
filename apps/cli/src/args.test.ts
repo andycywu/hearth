@@ -193,6 +193,18 @@ describe("--serve and --asr local", () => {
   });
 });
 
+describe("--languages", () => {
+  it("is the household's languages, most-used first, from a flag, the environment or the config", () => {
+    expect(parseArgs(["--languages", "zh,en"]).languages).toEqual(["zh", "en"]);
+    expect(parseArgs([], { HEARTH_LANGUAGES: "zh-TW, en" }).languages).toEqual(["zh-TW", "en"]);
+    expect(parseArgs(["--languages", "en"], { HEARTH_LANGUAGES: "zh,en" }).languages).toEqual(["en"]);
+    expect(configAsEnv({ languages: ["zh", "en"] })).toMatchObject({ HEARTH_LANGUAGES: "zh,en" });
+    expect(parseArgs([]).languages).toBeUndefined();
+    expect(parseArgs(["--languages", "Chinese and English"]).errors[0]).toMatch(/language codes separated by commas/);
+    expect(parseArgs([], { HEARTH_LANGUAGES: "中文" }).warnings.join(" ")).toMatch(/HEARTH_LANGUAGES/);
+  });
+});
+
 describe("--mic-gain and --vad-threshold", () => {
   it("take a whole number of dB and a fraction, from the flag or the environment, and refuse anything else", () => {
     expect(parseArgs(["--mic-gain", "12"]).micGain).toBe(12);

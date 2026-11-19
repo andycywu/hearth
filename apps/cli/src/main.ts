@@ -37,6 +37,7 @@ import { recognitionPrompt, resolveSpeechService, type SpeechService } from "./s
 import type { OpenAiTranscriberOptions, TranscriptResult } from "@hearthkit/adapter-linux";
 import { answerTurn, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
 import { createQuestions } from "./spoken-confirm.js";
+import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
 import { configAsEnv, loadConfig } from "./config.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 
@@ -122,6 +123,14 @@ async function main(): Promise<number> {
   // A question a spoken turn ends on — "Switch to HDMI 3? Say yes or no." — and the next utterance that answers it
   // (spoken-confirm.ts). A typed turn is still asked at the terminal; `--yes` still answers everything.
   const questions = createQuestions();
+  // The conversation in progress and the language it is in (session.ts). The recogniser, the model and the speech
+  // route are each told; none of them is left to guess it again from one clip, one message or one reply.
+  const session = createSession({ languages: opts.languages });
+  // Cleared when a new session begins; bound once the agent exists.
+  let startFresh: (() => void) | undefined;
+  if (opts.languages?.length && !opts.quiet && !opts.json) {
+    stderr.write(`hearth: languages ${opts.languages.join(", ")} — a conversation is held in one of them and ends after ${SESSION_IDLE_MS / 1000} s of quiet\n`);
+  }
   // The last transcript and what the service said about it — its confidence is what lets a spoken sentence change the room.
   let lastHeard: TranscriptResult | undefined;
   const transcriber: OpenAiTranscriberOptions | undefined = asrService && !("error" in asrService)
@@ -134,6 +143,7 @@ async function main(): Promise<number> {
         // While a question waits, the answer is listened for in the language it was asked in: a one-second "yes"
         // is too little for a recogniser to tell a language from, and it guessed Russian (2026-11-13).
         languageHint: () => questions.language(),
+        extraFields: () => ({ session_id: session.id(), languages: session.languages().join(",") || undefined }),
       }
     : undefined;
   const speaker = ttsService && !("error" in ttsService) ? ttsService : undefined;
@@ -171,7 +181,12 @@ async function main(): Promise<number> {
       local = await createLocalListener({ ...settings }, { err: (t) => { stderr.write(t); } }, {
         quiet: opts.quiet || opts.json, ring, recogniser, ...(kws?.ok ? { kws: kws.settings } : {}),
         // The television module is loaded after the listener, so the wake is told through a late-bound teller.
-        onWake: () => { tell?.({ kind: "awake" }); },
+        onWake: (keyword) => {
+          // The first evidence of what language this conversation is in, and it arrives before any recognition.
+          if (session.touch("spoken")) startFresh?.();
+          session.wake(keyword);
+          tell?.({ kind: "awake" });
+        },
       });
     } catch (err) {
       stderr.write(`hearth: ${err instanceof Error ? err.message : String(err)}\n`);
@@ -193,7 +208,10 @@ async function main(): Promise<number> {
   }
   let platform: PlatformProvider;
   try {
-    platform = await openPlatform(opts, local, tv, { transcriber, speaker });
+    platform = await openPlatform(opts, local, tv, {
+      transcriber, speaker,
+      speechFields: (text) => ({ session_id: session.id(), language: languageOfReply(session, text), ...(session.languages().length ? { languages: session.languages() } : {}) }),
+    });
   } catch (err) {
     stderr.write(`hearth: ${tv?.name ?? "the television"}: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
@@ -243,11 +261,15 @@ async function main(): Promise<number> {
     ...(room.capabilities.length ? { capabilities: room.capabilities } : {}),
     ...(room.tools.length || ring ? { tools: [...room.tools, ...(ring ? ringBrightnessTools(ring) : [])] } : {}),
     llm: modelPilot?.chat
-      ? routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice })
+      ? withReplyLanguage(routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice }), () => replyInstruction(session))
       : createNoModelPilotClient(),
     ...(modelPilot ? { planner: modelPilot.wiring.factory, llmPlanning: true } : {}),
     confirm: async (req) => (opts.yes ? true : questions.confirm(req) ?? askTerminal(req)),
   });
+
+  // A new session is a new conversation: what the last person said, and the language they said it in, is not carried
+  // into the next one. (2026-11-13: one Russian word, and every reply after it was in Russian.)
+  startFresh = () => { agent.reset(); };
 
   // Same as the TV hosts: find out what this machine can actually do before
   // offering it. On Linux with no audio backend that is the difference between
@@ -290,9 +312,15 @@ async function main(): Promise<number> {
   const handle = async (said: string, from?: { spoken: true }): Promise<void> => {
     // A "yes" to a waiting question becomes the sentence the question was about, with the consent it asked for; a
     // "no" is answered here and now; anything else is a new sentence and the question lapses.
+    if (session.touch(from?.spoken ? "spoken" : "typed")) startFresh?.();
     const turn = questions.begin(said, from?.spoken ? { text: said, confidence: lastHeard?.confidence } : undefined);
     const command = turn.command;
     spokenNow = turn.utterance;
+    // What was said settles or keeps the session's language. A spoken transcript in a script the household does not
+    // use is a mishearing: it is said so, in the session's language, and it never reaches the model.
+    const mishearing = turn.reply === undefined && session.heard(said, { language: lastHeard?.language }) === "foreign" && from?.spoken === true;
+    const fixed = turn.reply ?? (mishearing ? notCaught(session) : undefined);
+    const spokenIn = session.language()?.toLowerCase().startsWith("zh") ? "zh" as const : session.language()?.toLowerCase().startsWith("en") ? "en" as const : undefined;
     lastHeard = undefined;
     let asking = false;
     tell?.({ kind: "heard", text: said });
@@ -322,7 +350,9 @@ async function main(): Promise<number> {
       const off = live ? agent.events.on("token", ({ delta }) => live.onDelta(delta)) : undefined;
       let output: string;
       try {
-        const result = turn.reply !== undefined ? { text: turn.reply, retry: false, record: [] } : await answerTurn(agent, command);
+        const result = fixed !== undefined
+          ? { text: fixed, retry: false, record: [] }
+          : await answerTurn(agent, command, spokenIn ? { language: spokenIn } : {});
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);
@@ -363,6 +393,7 @@ async function main(): Promise<number> {
       spokenNow = undefined;
       questions.abandon();               // a turn that threw leaves no half-open question; a no-op otherwise
       questions.spoken();                // the window to answer starts when the question has been heard, not when it was written
+      session.rest();                    // and the quiet spell that ends a conversation is counted from here
       tell?.({ kind: "idle" });
       // A typed turn while the microphone is open: the voice loop is still inside its listen and will not repaint the
       // ring, so the last colour of the turn (magenta "speaking", most often) stayed up for good and the box looked
@@ -473,7 +504,11 @@ function confirmer(opts: CliOptions): (req: { name: string; args: Record<string,
 
 async function openPlatform(
   opts: CliOptions, local?: LocalListener, tv?: TvModule,
-  speech: { transcriber?: OpenAiTranscriberOptions | undefined; speaker?: SpeechService | undefined } = {},
+  speech: {
+    transcriber?: OpenAiTranscriberOptions | undefined; speaker?: SpeechService | undefined;
+    /** What each spoken sentence's request also says: the session it belongs to and the language it is in. */
+    speechFields?: ((text: string) => Record<string, unknown>) | undefined;
+  } = {},
 ): Promise<PlatformProvider> {
   if (opts.platform === "linux") {
     // Deliberately a clear error rather than a silent fall back to the mock:
@@ -508,6 +543,7 @@ async function openPlatform(
                       ...(speech.speaker.apiKey ? { apiKey: speech.speaker.apiKey } : {}),
                       // The same pace as espeak-ng gets: one setting, two engines.
                       ...(spokenTts.speed !== undefined ? { speed: linux.speechRateFromWpm(spokenTts.speed) } : {}),
+                      ...(speech.speechFields ? { extraBody: speech.speechFields } : {}),
                       onPaceRefused: (reason: string) => { if (!opts.quiet && !opts.json) stderr.write(`  🔊 (the speech service does not take a pace, so its voice speaks at its own: ${reason})
 `); },
                     }),
