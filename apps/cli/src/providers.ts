@@ -9,9 +9,16 @@
  * It is read from the capability graph after the boot probe, so it is what the planner will actually use: a
  * capability the probe withdrew is reported as nothing, with the probe's reason.
  *
- * One thing it states that the graph does not know: on a Pi with no television module, the volume it sets is the
- * Pi's own. That is true by construction (the Linux adapter drives the box's audio stack) and is the commonest way
- * for a `verified` volume change to leave the room exactly as loud as before.
+ * Three things it states that the graph does not know, all found by reading the first report from the Pi
+ * (2026-11-19), which gave "press a remote key" and "launch an application" to the box as if it could do them to
+ * the television:
+ *
+ *  - On a Pi with no television module, the volume it sets is the Pi's own. True by construction (the Linux adapter
+ *    drives the box's audio stack), and the commonest way for a `verified` volume change to leave the room exactly
+ *    as loud as before.
+ *  - The applications a Pi can launch are the ones installed on the Pi, not the television's.
+ *  - A box whose key injection says it is not available performs no key presses. The boot probe only reads, so it
+ *    never finds that out; the adapter is asked directly.
  */
 import type { Capability, CapabilityGraph } from "@hearthkit/core";
 import type { TvModule } from "./tv-module.js";
@@ -26,7 +33,7 @@ export interface ProviderRow {
 }
 
 /** The catalogue's actions, in the order a person thinks of them, and the HAL member a television module would supply. */
-const ACTIONS: Array<{ id: string; action: string; member?: string; slot?: "navigation" | "display"; audio?: boolean }> = [
+const ACTIONS: Array<{ id: string; action: string; member?: string; slot?: "navigation" | "display"; audio?: boolean; apps?: boolean }> = [
   { id: "tv.audio.get_volume", action: "read the volume", member: "getVolume", audio: true },
   { id: "tv.audio.set_volume", action: "set the volume", member: "setVolume", audio: true },
   { id: "tv.audio.set_mute", action: "mute and unmute", member: "setMute", audio: true },
@@ -34,12 +41,16 @@ const ACTIONS: Array<{ id: string; action: string; member?: string; slot?: "navi
   { id: "tv.input.switch", action: "switch the input", member: "setInputSource" },
   { id: "tv.nav.press_key", action: "press a remote key", slot: "navigation" },
   { id: "tv.display.set_layout", action: "move the picture", slot: "display" },
-  { id: "tv.app.launch", action: "launch an application" },
+  { id: "tv.app.launch", action: "launch an application", apps: true },
 ];
 
 export function actionProviders(
   graph: Pick<CapabilityGraph, "get" | "list" | "reasons">,
-  o: { tv?: TvModule | undefined; platform: string },
+  o: {
+    tv?: TvModule | undefined; platform: string;
+    /** What the box's own key injection says about itself (`navigation.isAvailable()`); undefined when it does not say. */
+    keysAvailable?: boolean | undefined;
+  },
 ): ProviderRow[] {
   const moduleName = `the television module${o.tv?.name ? ` (${o.tv.name})` : ""}`;
   const fromModule = (a: (typeof ACTIONS)[number]): boolean =>
@@ -53,7 +64,13 @@ export function actionProviders(
     if (!c || c.status === "withdrawn") return { action: a.action, provider: `nothing — ${why(c, a.id)}`, available: false };
     const unproven = c.status === "unverified" ? ", unproven on this set" : "";
     if (fromModule(a)) return { action: a.action, provider: moduleName + unproven, available: true };
-    const own = a.audio && o.platform === "linux" ? " — the box's own audio, not the television's" : "";
+    if (a.slot === "navigation" && o.keysAvailable === false) {
+      return { action: a.action, provider: "nothing — key injection is not available on this box", available: false };
+    }
+    const own = o.platform !== "linux" ? ""
+      : a.audio ? " — the box's own audio, not the television's"
+      : a.apps ? " — applications installed on the box, not the television's"
+      : "";
     return { action: a.action, provider: label(c) + own + unproven, available: true };
   });
 

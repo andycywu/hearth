@@ -837,6 +837,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The report no longer credits the Pi with the television's keys and applications (2026-11-19).** The first
+  `hearth report` on the Pi with the new provider lines said `performed by this box (adapter:linux): press a remote
+  key, launch an application`. Neither is true of the television: the Linux adapter's key injection throws
+  `unsupported` and says so through `isAvailable()`, and the applications it can launch are the Pi's own. The boot
+  probe only reads, so it never withdrew either. The report now asks the adapter whether it can press keys and
+  writes `nothing — key injection is not available on this box` when it cannot, and marks the applications as
+  `installed on the box, not the television's`. The probe itself is unchanged: on Android the same flag follows a
+  service the user may switch on later, so it is not a reason to withdraw a capability at boot. 1453 tests.
+
 - **A "yes" heard as Russian (2026-11-13).** The owner's third session, the first with a person answering a
   question. "Volume up" and "volume down" were skills now and ran, verified, in 15 and 14 s; three turns and no
   capture overrun. Then "switch to HDMI 3", the question, and the owner's "yes" — which the recogniser wrote as

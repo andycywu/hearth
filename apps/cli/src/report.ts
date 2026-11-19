@@ -96,7 +96,11 @@ export async function runReport(
       : "gated steps were declined — nobody was here to approve them; re-run with `--yes` to let them run",
     ...room.notes.map((n) => `transport: ${n}`),
     // Who performs each action, read from the graph the probe has just corrected — and "nothing" where nothing can.
-    ...providerNotes(actionProviders(agent.capabilities, { tv, platform: opts.platform })),
+    ...providerNotes(actionProviders(agent.capabilities, {
+      tv, platform: opts.platform,
+      // The module's keys, if it has them, are the module's; otherwise the box is asked whether it can press any.
+      keysAvailable: tv?.navigation ? undefined : await Promise.resolve(platform.navigation.isAvailable?.()).catch(() => undefined),
+    })),
   ];
 
   const report = await collectDeviceReport({

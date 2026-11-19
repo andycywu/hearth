@@ -44,6 +44,20 @@ describe("who performs each action", () => {
     expect(provider(rows, "switch the input")).not.toMatch(/own audio/);
   });
 
+  // The first report from the Pi (2026-11-19) gave both of these to the box as if it could do them to the television.
+  it("does not credit the box with key presses it says it cannot make, or with the television's applications", async () => {
+    const agent = await agentOn(createWebAdapter());
+    const rows = actionProviders(agent.capabilities, { platform: "linux", keysAvailable: false });
+    expect(rows.find((r) => r.action === "press a remote key")).toEqual({
+      action: "press a remote key", provider: "nothing — key injection is not available on this box", available: false,
+    });
+    expect(provider(rows, "launch an application")).toMatch(/— applications installed on the box, not the television's$/);
+    // A box that can press keys, or does not say, keeps them; and a module's keys are the module's whatever the box says.
+    expect(provider(actionProviders(agent.capabilities, { platform: "linux", keysAvailable: true }), "press a remote key")).toMatch(/^this box/);
+    const tv: TvModule = { name: "far tv", navigation: { sendKey: async () => {} } };
+    expect(provider(actionProviders(agent.capabilities, { tv, platform: "linux", keysAvailable: false }), "press a remote key")).toBe("the television module (far tv)");
+  });
+
   it("names the television module for exactly the members it supplied", async () => {
     const tv: TvModule = {
       name: "far tv @ 10.0.0.2",
