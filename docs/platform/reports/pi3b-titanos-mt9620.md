@@ -237,3 +237,15 @@ Living Room
   yes" at 85.0 s, heard as `hearth yes`: no question waiting, answered in Russian again. The input was not
   switched. English replies were in the service's voice; the Russian ones were not checked. `get_throttled`
   `0x50000` at start.
+- **2026-11-19, nobody in the room, the Pi's sink muted (at `a36c186`).** The first runs with a session, the
+  household's languages (`zh,en`, now in the Pi's config) and the turn log. The set had moved to another address
+  again. English clip and a synthetic "yes": `Switch to HDMI 3` heard, `= tv.input.switch(source=hdmi3) — denied
+  (Declined.)` in the terminal and "Switch to HDMI 3? Say yes or no." as the reply, spoken by the service; `Yes`;
+  `= … — verified · wanted tv.input = hdmi3 · read hdmi3` and the reply **"Switched to HDMI 3."** Chinese clip
+  (heard as `小爐切刀 HDMI 3`) and a Mandarin 好: asked in Chinese, `好` heard, `verified`, **「已切換到 HDMI 3。」**
+  — both Chinese replies by espeak-ng, the speech route still answering `422 no_allowed_audio_capability` for
+  Chinese with this key. `hearth turns` afterwards, over the eight turns of the two runs (four spoken, four
+  typed): end of speech → transcript median **5310 ms**, p95 10949; transcript → reply text median 248, p95 951;
+  start of turn → first sound median 195. The time a person waits is the recogniser's, by a factor of twenty over
+  everything the box does. `get_throttled` was `0x0` at boot, for the first time since 2026-11-10, and `0x50000`
+  after each run: the supply holds idle and not under load. Not a person's voice in any of it.
