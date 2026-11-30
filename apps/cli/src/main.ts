@@ -24,7 +24,7 @@ import { runReport } from "./report.js";
 import { runSetup } from "./setup.js";
 import { runStt } from "./stt.js";
 import { createLocalListener, type LocalListener, type Recogniser } from "./local-listener.js";
-import { resolveKws } from "./kws-config.js";
+import { chooseWakeDetector } from "./kws-config.js";
 import { connectModelPilot, routerChatClient } from "./modelpilot.js";
 import { runModelPilotStatus } from "./modelpilot-targets.js";
 import { createStreamSpeaker } from "./speech-stream.js";
@@ -189,13 +189,18 @@ async function main(): Promise<number> {
   let local: LocalListener | undefined;
   // How a turn is going, told to a television module that shows it (`onVoice`); bound once the module is loaded.
   let tell: ((event: VoiceEvent) => void) | undefined;
-  const wantKws = opts.voice && opts.platform === "linux" && opts.wakeDetector === "kws";
-  if (opts.voice && opts.platform === "linux" && (opts.asrBaseUrl === "local" || wantKws)) {
+  // Who decides an utterance was for us (kws-config.ts). The keyword spotter is the default wherever it can start
+  // and there is something to recognise what follows it; asked for and unable to start is an error, never a fall
+  // back to sending everything.
+  const canRecognise = Boolean(transcriber) || opts.asrBaseUrl === "local";
+  const detector = opts.voice && opts.platform === "linux" && (opts.wakeDetector === "kws" || (opts.wakeDetector === undefined && canRecognise))
+    ? await chooseWakeDetector(opts.wakeDetector, { ...settings }, opts.wakeWord)
+    : undefined;
+  if (detector && "error" in detector) { stderr.write(`hearth: ${detector.error}\n`); return 2; }
+  const kws = detector?.detector === "kws" ? detector : undefined;
+  if (detector?.detector === "transcript" && detector.note && transcriber && !opts.quiet && !opts.json) stderr.write(`hearth: ${detector.note}\n`);
+  if (opts.voice && opts.platform === "linux" && (opts.asrBaseUrl === "local" || kws)) {
     try {
-      // A wake-word detector that cannot start is an error, never a fall back to sending everything: the whole point of
-      // asking for it was that the room's sound does not leave the box.
-      const kws = wantKws ? await resolveKws({ ...settings }, opts.wakeWord) : undefined;
-      if (kws && !kws.ok) throw new Error(`--wake-detector kws: ${kws.why}`);
       let recogniser: Recogniser = "local";
       if (transcriber) {
         recogniser = transcriber;
@@ -203,7 +208,7 @@ async function main(): Promise<number> {
         throw new Error("--wake-detector kws hears the wake word; something still has to recognise what follows. Give --asr modelpilot or --asr local");
       }
       local = await createLocalListener({ ...settings }, { err: (t) => { stderr.write(t); } }, {
-        quiet: opts.quiet || opts.json, ring, recogniser, ...(kws?.ok ? { kws: kws.settings } : {}),
+        quiet: opts.quiet || opts.json, ring, recogniser, ...(kws ? { kws: kws.settings } : {}),
         // The television module is loaded after the listener, so the wake is told through a late-bound teller.
         onRecognised: (info) => { lastTimings = info; },
         onWake: (keyword) => {

@@ -626,7 +626,8 @@ OPTIONS
       --no-wake           act on everything heard
       --wake-detector <d> kws|transcript — who decides it was for us. kws runs a small keyword model on this box before
                           anything is recognised, so a hosted recogniser is only sent what was said after the wake word
-                          (needs HEARTH_KWS_MODEL_PATH; see docs/edge-voice.md). Default: transcript
+                          (needs HEARTH_KWS_MODEL_PATH; see docs/edge-voice.md). Default: kws where its model is
+                          installed and there is a wake word, transcript otherwise
       --no-wake-aliases   accept only the exact wake word, not spellings a transcriber is known to produce
                           for it ("Hard, turn it down" counts for "hearth" by default; $HEARTH_WAKE_ALIASES=a,b replaces the list)
       --cec <device>      CEC adapter to discover with (default /dev/cec0, linux)

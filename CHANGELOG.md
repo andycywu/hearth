@@ -8,6 +8,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The keyword spotter is the default wherever it can start (2026-11-30).** It had been the Pi's setting since
+  2026-11-10 and the code's default had stayed `transcript`, which on a box with a hosted recogniser means every
+  sound the voice detector keeps — the television, the next room — is uploaded to be searched for one word. Now,
+  when nobody has chosen: with a wake word, a model on the box and something to recognise what follows, the
+  spotter runs; otherwise the transcript is searched as before, and a box with a hosted recogniser says so in one
+  line with the reason the spotter is not running. `hearth setup` does the same quietly — it switches the spotter
+  on when it finds the model and tells a box without one nothing new. The two ways of not getting it stay apart:
+  `--wake-detector kws` that cannot start is still an error, never a fall back, and `--wake-detector transcript`
+  is still respected (`chooseWakeDetector`, kws-config.ts). Backlog HEA-P0-01. 1458 tests.
+
 - **When the work is done, Hearth says it is done (2026-11-13).** Until now the box read its record aloud:
   `Done: tv.audio.set_volume(level=45).` The owner, after the first session in which things worked: when the work
   has been carried out the agent should say so, not answer with a function call. The reply and the record now

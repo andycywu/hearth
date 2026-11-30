@@ -375,6 +375,31 @@ describe("the wake-word detector in setup", () => {
     expect(configAsEnv(config)).toMatchObject({ HEARTH_WAKE_DETECTOR: "kws", HEARTH_KWS_MODEL_PATH: MODEL });
   });
 
+  it("is switched on without being asked for when its model is on the box, and a box without one is told nothing new", async () => {
+    const p = await paths();
+    const a = await io();
+    await runSetup(
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]),
+      a.sink, deps(p, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test", HEARTH_KWS_MODEL_PATH: MODEL } }),
+    );
+    expect(a.out.join("")).toMatch(/✓ Wake word\s+a keyword spotter on this box/);
+    expect(await loadConfig(p.configPath)).toMatchObject({ wakeDetector: "kws", kws: { modelPath: MODEL } });
+
+    const q = await paths();
+    const b = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot"]), b.sink, deps(q, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test" } }));
+    expect(b.out.join("")).not.toMatch(/Wake word\s+HEARTH_KWS_MODEL_PATH/);
+    expect((await loadConfig(q.configPath)).wakeDetector).toBeUndefined();
+
+    // And saying "transcript" is respected even with the model there.
+    const r = await paths();
+    await runSetup(
+      parseArgs(["--platform", "linux", "setup", "--asr", "modelpilot", "--wake-detector", "transcript"]),
+      (await io()).sink, deps(r, { env: { MODELPILOT_OFFICIAL_API_KEY: "mp-test", HEARTH_KWS_MODEL_PATH: MODEL } }),
+    );
+    expect((await loadConfig(r.configPath)).wakeDetector).toBe("transcript");
+  });
+
   it("when it cannot be started, says what is missing and does not switch the detector on — nor quietly switch it off if it was on", async () => {
     const p = await paths();
     const a = await io();

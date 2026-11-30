@@ -129,3 +129,40 @@ export async function resolveKws(
     },
   };
 }
+
+export type WakeDetectorChoice =
+  /** The keyword spotter runs. `asked`: someone said `--wake-detector kws`; `default`: nobody chose, and it can start. */
+  | { detector: "kws"; settings: KwsSettings; because: "asked" | "default" }
+  /** The transcript is searched for the word. `note` says why the spotter is not running, when nobody chose this. */
+  | { detector: "transcript"; note?: string }
+  /** `--wake-detector kws` was asked for and cannot start. */
+  | { error: string };
+
+/**
+ * Who decides an utterance was for us, when nobody has said.
+ *
+ * The spotter is the default wherever it can start. It had been the Pi's setting since 2026-11-10 and the code's
+ * default had stayed `transcript`, which on a box with a hosted recogniser means every sound the voice detector
+ * keeps — the television, the next room — is uploaded to be searched for one word. A box that has the model should
+ * not need to be told to use it.
+ *
+ * The two ways of not getting it are kept apart. Asked for and unable to start is an error, never a quiet fall back:
+ * the point of asking was that the room's sound stays on the box. Not asked for and unable to start is the old
+ * behaviour, with one line saying what that means.
+ */
+export async function chooseWakeDetector(
+  asked: "kws" | "transcript" | undefined,
+  env: Record<string, string | undefined>,
+  wakeWord: string | undefined,
+  exists: (path: string) => Promise<boolean> = present,
+): Promise<WakeDetectorChoice> {
+  if (asked === "transcript") return { detector: "transcript" };
+  if (!asked && !wakeWordList(wakeWord).length) return { detector: "transcript" };      // no wake word: nothing to spot
+  const found = await resolveKws(env, wakeWord, exists);
+  if (found.ok) return { detector: "kws", settings: found.settings, because: asked ? "asked" : "default" };
+  if (asked) return { error: `--wake-detector kws: ${found.why}` };
+  return {
+    detector: "transcript",
+    note: `no wake-word detector on this box (${found.why}); the wake word is looked for in the transcript, so everything the voice detector keeps is sent to the recogniser`,
+  };
+}

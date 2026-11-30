@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseArgs } from "./args.js";
 import { configAsEnv } from "./config.js";
-import { kwsConfigAsEnv, kwsConfigFromEnv, kwsEnv, resolveKws } from "./kws-config.js";
+import { kwsConfigAsEnv, kwsConfigFromEnv, kwsEnv, resolveKws, chooseWakeDetector } from "./kws-config.js";
 
 const present = (...paths: string[]) => async (p: string) => paths.includes(p);
 const ENV = { HEARTH_KWS_MODEL_PATH: "/home/pi/kws/model", HEARTH_KWS_SCRIPT: "/home/pi/hearth/tools/kws/hearth_kws.py", HEARTH_KWS_PYTHON: "/home/pi/kws/venv/bin/python" };
@@ -71,5 +71,34 @@ describe("remembering the detector", () => {
     expect(parseArgs(["hi"], { HEARTH_WAKE_DETECTOR: "magic" }).warnings.join()).toContain("HEARTH_WAKE_DETECTOR");
     expect(parseArgs(["--wake-detector", "transcript", "hi"], configAsEnv({ wakeDetector: "kws" })).wakeDetector).toBe("transcript");
     expect(parseArgs(["hi"]).wakeDetector).toBeUndefined();
+  });
+});
+
+describe("who decides, when nobody has said", () => {
+  const here = async () => true;
+  const nowhere = async () => false;
+  const env = { HEARTH_KWS_MODEL_PATH: "/models/kws" };
+
+  it("is the keyword spotter wherever it can start", async () => {
+    const choice = await chooseWakeDetector(undefined, env, "hearth,小爐小爐", here);
+    expect(choice).toMatchObject({ detector: "kws", because: "default", settings: { modelDir: "/models/kws", keywords: ["hearth", "小爐小爐"] } });
+  });
+
+  it("is the transcript, with a line saying what that sends, on a box with no model", async () => {
+    const none = await chooseWakeDetector(undefined, {}, "hearth", here);
+    expect(none).toMatchObject({ detector: "transcript" });
+    expect("note" in none && none.note).toMatch(/no wake-word detector on this box \(HEARTH_KWS_MODEL_PATH is not set.*everything the voice detector keeps is sent to the recogniser/);
+    const missing = await chooseWakeDetector(undefined, env, "hearth", nowhere);
+    expect("note" in missing && missing.note).toMatch(/does not exist/);
+  });
+
+  it("asked for and unable to start is an error, never a quiet fall back", async () => {
+    expect(await chooseWakeDetector("kws", {}, "hearth", here)).toEqual({ error: expect.stringMatching(/^--wake-detector kws: HEARTH_KWS_MODEL_PATH is not set/) });
+    expect(await chooseWakeDetector("kws", env, "hearth", here)).toMatchObject({ detector: "kws", because: "asked" });
+  });
+
+  it("the transcript, when that is what was asked for or there is no wake word to spot, says nothing more", async () => {
+    expect(await chooseWakeDetector("transcript", env, "hearth", here)).toEqual({ detector: "transcript" });
+    expect(await chooseWakeDetector(undefined, env, undefined, here)).toEqual({ detector: "transcript" });
   });
 });

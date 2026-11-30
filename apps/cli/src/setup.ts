@@ -196,7 +196,10 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
 
   // The wake-word detector. Remembered with its model path in config.json — like the voice, and for the same reason: a re-run
   // from a shell that does not have HEARTH_KWS_MODEL_PATH must not quietly drop what a working box was doing.
-  const wantKws = (opts.wakeDetector ?? previous.wakeDetector) === "kws";
+  // Nobody chose: the spotter is the default where it can start (kws-config.ts). It is tried quietly — a box with no
+  // model installed is told nothing new and keeps the old way.
+  const chosen = opts.wakeDetector ?? previous.wakeDetector;
+  const wantKws = chosen === "kws" || chosen === undefined;
   let kwsConfig: HearthConfig["kws"] | undefined;
   if (wantKws) {
     const merged = { ...kwsConfigAsEnv(previous.kws), ...kwsEnv(deps.env ?? process.env) };   // the environment wins
@@ -205,7 +208,7 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     if (found.ok) {
       kwsConfig = kwsConfigFromEnv(merged);
       findings.push({ what: "Wake word", ok: true, detail: `a keyword spotter on this box (${found.settings.modelDir.split("/").pop()}) listens for "${word}"; nothing is recognised until it hears it` });
-    } else {
+    } else if (chosen === "kws") {
       findings.push({
         what: "Wake word", ok: "partial", detail: found.why,
         fix: "Install the detector (see docs/edge-voice.md, \"A wake word that runs on the box\"), then run setup again with HEARTH_KWS_MODEL_PATH set. Until then the word is looked for in the transcript, which sends everything with sound in it to the recogniser.",

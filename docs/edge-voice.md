@@ -175,6 +175,11 @@ export HEARTH_KWS_PYTHON=~/kws/venv/bin/python HEARTH_KWS_MODEL_PATH=~/kws/sherp
 hearth --platform linux setup --asr modelpilot --wake-detector kws   # remembers all of it in config.json
 ```
 
+Since 2026-11-30 the flag is no longer needed to get it: with a wake word, the model on the box and a recogniser to
+hand the rest to, the spotter is the default, and `hearth setup` switches it on when it finds the model. Saying
+`--wake-detector kws` still matters for what happens when it *cannot* start — asked for, that is an error; not asked
+for, the transcript is searched instead and one line says so. `--wake-detector transcript` turns it off.
+
 The keywords are the `--wake` words. An English word is looked up in the model's lexicon (`en.phone`) — "hearth" is there, as are
 "hard" and "heart", which is why the model does not confuse them (below); a word the lexicon does not know is an error naming it.
 **A Chinese word is turned into pinyin** (`pip install pypinyin`), split into each syllable's initial and toned final — the split the
