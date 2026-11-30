@@ -338,6 +338,23 @@ async function main(): Promise<number> {
     agent.events.on("tool:result", () => { void ring.show("thinking").catch(() => {}); });
   }
 
+  // Stopping. The first Ctrl-C or SIGTERM ends the turn in progress the safe way — the step already sent is let
+  // finish and is read back, nothing further is started, the microphone is closed and the ring put out — instead of
+  // the process dying between a command and its read-back. A second one does not wait.
+  let stopping = false;
+  let turnAbort: AbortController | undefined;
+  let release: () => void = () => {};
+  const stopped = new Promise<void>((resolve) => { release = resolve; });
+  const onStop = (): void => {
+    if (stopping) exit(130);
+    stopping = true;
+    if (turnAbort && !opts.quiet && !opts.json) stderr.write("hearth: stopping — the step in flight is finished and read back, and nothing further is sent\n");
+    turnAbort?.abort();
+    release();
+  };
+  process.on("SIGINT", onStop);
+  process.on("SIGTERM", onStop);
+
   let failures = 0;
   const voice = platform.has("voice") ? platform.voice : undefined;
   const handle = async (said: string, from?: { spoken: true }): Promise<void> => {
@@ -363,6 +380,8 @@ async function main(): Promise<number> {
     const spokenIn = session.language()?.toLowerCase().startsWith("zh") ? "zh" as const : session.language()?.toLowerCase().startsWith("en") ? "en" as const : undefined;
     lastHeard = undefined;
     let asking = false;
+    turnAbort = new AbortController();
+    const signal = turnAbort.signal;
     tell?.({ kind: "heard", text: said });
     tell?.({ kind: "working" });
     try {
@@ -392,7 +411,7 @@ async function main(): Promise<number> {
       try {
         const result = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
-          : await answerTurn(agent, command, spokenIn ? { language: spokenIn } : {});
+          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);
@@ -420,7 +439,7 @@ async function main(): Promise<number> {
       // Spoken to completion before the turn ends, so the microphone is not
       // reopened mid-sentence — but a speech engine that fails is not a
       // failed turn; the text already went to stdout.
-      if (voice && output.trim() && (!live?.spokeAnything || asking)) {   // a question is always said, whatever was streamed before it
+      if (voice && output.trim() && (!live?.spokeAnything || asking) && !stopping) {   // a question is always said, whatever was streamed before it; nothing is said to someone who has just told the box to stop
         noteFirstSpeech();
         await ring?.show("speaking").catch(() => {});
         await Promise.resolve(voice.speak(output)).catch(() => {});
@@ -429,14 +448,16 @@ async function main(): Promise<number> {
         stderr.write(`  🔊 speech began ${firstSpeechMs} ms into the turn${live?.spokeAnything ? " (spoken as it streamed)" : ""}; turn took ${Date.now() - turnStart} ms\n`);
       }
     } catch (err) {
-      failures++;
-      const message = err instanceof Error ? err.message : String(err);
+      // A turn cut short by a stop is not a failed turn; the model's half-made answer was abandoned on purpose.
+      if (!signal.aborted) failures++;
+      const message = signal.aborted ? "stopped before the answer was complete" : err instanceof Error ? err.message : String(err);
       if (opts.json) stdout.write(JSON.stringify({ ok: false, input: command, error: message }) + "\n");
       else stderr.write(`hearth: ${message}\n`);
       record.error = message;
       await ring?.show("failed");
     } finally {
       record.ms.turn = Date.now() - began;
+      turnAbort = undefined;
       if (session.language()) record.language = session.language()!;
       if (lastFallback) record.speechFallback = lastFallback;
       record.heard ??= command;
@@ -478,14 +499,16 @@ async function main(): Promise<number> {
   // 30" means what it should. That is `ConversationContext` doing its job; a
   // fresh Agent per line would throw the conversation away.
   const commands = opts.commands.length ? opts.commands : await readLines();
-  for await (const command of commands) {
-    if (!command.trim()) continue;
-    await handle(command);
+  const lines = Symbol.asyncIterator in commands ? commands[Symbol.asyncIterator]() : commands[Symbol.iterator]();
+  while (!stopping) {
+    // Raced against the stop, so a Ctrl-C at an empty prompt ends the session instead of waiting for a line.
+    const next = await Promise.race([Promise.resolve(lines.next()), stopped.then(() => undefined)]);
+    if (!next || next.done) break;
+    if (!next.value.trim()) continue;
+    await handle(next.value);
   }
   // A service has no terminal: stdin is /dev/null and ends at once. --serve says "stay".
-  if (spoken && opts.serve && !opts.commands.length) {
-    await new Promise<void>((resolve) => { process.once("SIGINT", resolve); process.once("SIGTERM", resolve); });
-  }
+  if (spoken && opts.serve && !opts.commands.length && !stopping) await stopped;
   // A one-shot command ends before the shadow call it started behind the answer; let it be logged.
   await modelPilot?.wiring.settled().catch(() => {});
   await spoken?.stop();

@@ -46,7 +46,7 @@ function phrase(o: StepOutcome, zh: boolean): Phrase | undefined {
     const device = power[1] === "tv" ? (zh ? "電視" : "the TV") : zh ? ` ${power[1]} ` : `the ${power[1]}`;
     const on = power[2] === "on";
     return zh
-      ? { done: `${device.trim()}已${on ? "開啟" : "關閉"}。`, action: `${on ? "開啟" : "關閉"}${device}`.trim(), already: `${device.trim()}已經是${on ? "開" : "關"}著的。` }
+      ? { done: `${device.trimStart()}已${on ? "開啟" : "關閉"}。`, action: `${on ? "開啟" : "關閉"}${device}`.trim(), already: `${device.trimStart()}已經是${on ? "開" : "關"}著的。` }
       : { done: `${cap(device)} is ${on ? "on" : "off"}.`, action: `turn ${on ? "on" : "off"} ${device}`, already: `${cap(device)} is already ${on ? "on" : "off"}.` };
   }
   switch (id) {

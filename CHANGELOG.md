@@ -51,6 +51,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Stopping in the middle of a turn is safe (2026-11-30).** A Ctrl-C or a `systemctl stop` used to land wherever
+  it landed: between a command and its read-back, or — under `--serve` — it waited out the whole turn, spoken
+  reply included. The first SIGINT or SIGTERM now ends the turn in progress on purpose: the step already sent is
+  let finish and is read back, because a command cannot be unsent and its outcome is worth knowing; no further
+  step is started; nothing is spoken to someone who has just told the box to stop; the microphone is closed and
+  the ring put out. The reply says what was done and what was not — "The ps5 is on. Stopped: 1 more step was not
+  started." — and never asks whether to try again. A conversation with the model is abandoned, and that is not
+  counted as a failed turn. A second signal does not wait. At an empty prompt Ctrl-C ends the session rather than
+  waiting for a line. Backlog HEA-P0-05, the safe stop. The turn's half is tested on a two-step plan stopped
+  after its first step; the signal handling itself has not been exercised on the Pi. 1472 tests.
+
 - **The speech routes get what the chat route had: one more try, a bound, and three rows in the check
   (2026-11-30).** On 2026-11-13 one request in four to the speech route was `503 audio_providers_unavailable`, and
   each cost a reply in espeak-ng's voice. Recognition and speech are now asked once more when the service could not

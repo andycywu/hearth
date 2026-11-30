@@ -87,18 +87,36 @@ export async function answer(agent: Agent, text: string): Promise<string> {
  * `tv.audio.set_volume(level=45) — verified` still appears.
  */
 export async function answerTurn(
-  agent: Agent, text: string, opts: { language?: ReplyLanguage } = {},
-): Promise<{ text: string; retry: boolean; record: string[] }> {
-  const outcome = await agent.pursueIntent(text);
+  agent: Agent, text: string,
+  opts: {
+    language?: ReplyLanguage;
+    /**
+     * Stop the turn. A step already sent is let finish and is read back — a command cannot be unsent, and its outcome
+     * is worth knowing — but no further step is started, and the reply says so.
+     */
+    signal?: AbortSignal;
+  } = {},
+): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
+  const run = opts.signal ? { signal: opts.signal } : {};
+  const outcome = await agent.pursueIntent(text, run);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no
   // steps: it decided the sentence is not a device goal). That is not an answer to the question, so it goes to
   // conversation like anything else that is not plan work. A *skill's* empty plan is different — "already true" —
   // and stays an answer.
   const notADeviceGoal = outcome !== undefined && outcome.plan.goal.id === "freeform" && outcome.outcomes.length === 0 && !outcome.blocked;
   if (outcome && !notADeviceGoal) {
-    return { text: sayOutcome(outcome, opts.language ?? replyLanguage(text)), retry: offersRetry(outcome), record: outcomeLines(outcome) };
+    const language = opts.language ?? replyLanguage(text);
+    const said = sayOutcome(outcome, language);
+    // Stopped part-way: say what was done, and that the rest was not — never a question about trying again.
+    if (opts.signal?.aborted && outcome.outcomes.length < outcome.plan.steps.length) {
+      const left = outcome.plan.steps.length - outcome.outcomes.length;
+      const note = language === "zh" ? `已停止，還有 ${left} 個步驟沒有執行。` : `Stopped: ${left} more step${left === 1 ? " was" : "s were"} not started.`;
+      const done = outcome.outcomes.length ? said.replace(/\s*(Shall I try again\?|要再試一次嗎？|It still isn't quite where you asked\.|還沒有完全達到您要的狀態。)\s*/g, " ").trim() : "";
+      return { text: [done, note].filter(Boolean).join(language === "zh" ? "" : " "), retry: false, record: outcomeLines(outcome), stopped: true };
+    }
+    return { text: said, retry: offersRetry(outcome), record: outcomeLines(outcome) };
   }
-  return { text: await agent.run(text), retry: false, record: [] };
+  return { text: await agent.run(text, run), retry: false, record: [] };
 }
 
 /**
