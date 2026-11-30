@@ -51,6 +51,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The speech routes get what the chat route had: one more try, a bound, and three rows in the check
+  (2026-11-30).** On 2026-11-13 one request in four to the speech route was `503 audio_providers_unavailable`, and
+  each cost a reply in espeak-ng's voice. Recognition and speech are now asked once more when the service could not
+  be reached or answered 5xx — never for a 429, which is asking us not to, nor any other 4xx, which is an answer,
+  nor a timeout, where a second wait of the same length is no help to someone standing at the box. And the
+  recognition request, which had **no bound at all** — a service that took the upload and never answered held the
+  turn and the microphone for as long as it liked — gives up after 30 s (three times the slowest measured) and says
+  `transcription timed out`. `hearth modelpilot check` asks the two routes directly: an English sentence and a
+  Chinese one each have to come back as a WAV, and the English audio, sent back to be recognised, has to come back
+  as its own words. A language the service refuses fails its own row with the service's reason; audio heard as
+  other words is `unverified`, because the route answered and the recogniser misheard. Nothing is played and no
+  microphone is used. Backlog HEA-P0-02. 1467 tests.
+
 - **`hearth report` says who performs each action, or that nothing does (2026-11-19).** A Pi beside a
   television reaches it three ways at once — its own audio stack, HDMI-CEC, a module that talks to the set over
   the network — and which of them answers "set the volume" was only discoverable by reading the code. The

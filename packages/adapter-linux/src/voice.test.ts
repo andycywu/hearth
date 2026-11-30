@@ -298,6 +298,62 @@ const wav = (): Uint8Array => {
   return b;
 };
 
+describe("one more try on the speech routes", () => {
+  const audio = (): Response => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } });
+  const words = (): Response => new Response(JSON.stringify({ text: "turn it down" }), { status: 200 });
+  const sequence = (...answers: Array<() => Response | Promise<Response>>) => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () => answers[Math.min(n++, answers.length - 1)]!()) as unknown as typeof fetch & { mock: { calls: unknown[] } };
+    return fetchImpl;
+  };
+  const fmt = { encoding: "S16_LE", rate: 16_000, channels: 1 } as const;
+
+  // 2026-11-13: one request in four to the speech route was `503 audio_providers_unavailable`.
+  it("a 5xx is asked once more, and the second answer is the answer", async () => {
+    const speech = sequence(() => new Response("{}", { status: 503 }), audio);
+    expect((await createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: speech })("hi")).length).toBe(48);
+    expect(speech.mock.calls).toHaveLength(2);
+    const heard = sequence(() => new Response("bad gateway", { status: 502 }), words);
+    expect(await createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl: heard })(new Uint8Array([0]), fmt)).toBe("turn it down");
+    expect(heard.mock.calls).toHaveLength(2);
+  });
+
+  it("a service that could not be reached is asked once more", async () => {
+    const speech = sequence(() => { throw new TypeError("fetch failed"); }, audio);
+    expect((await createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: speech })("hi")).length).toBe(48);
+    expect(speech.mock.calls).toHaveLength(2);
+  });
+
+  it("only once: two 5xx in a row is a failure with the second one's words", async () => {
+    const speech = sequence(() => new Response("first", { status: 503 }), () => new Response("second", { status: 500 }), audio);
+    await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: speech })("hi")).rejects.toThrow(/500 second/);
+    expect(speech.mock.calls).toHaveLength(2);
+  });
+
+  it("a 429 is not asked again, nor any other 4xx", async () => {
+    const limited = sequence(() => new Response("slow down", { status: 429 }), audio);
+    await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: limited })("hi")).rejects.toThrow(/429 slow down/);
+    expect(limited.mock.calls).toHaveLength(1);
+    const heard = sequence(() => new Response("slow down", { status: 429 }), words);
+    await expect(createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl: heard })(new Uint8Array([0]), fmt)).rejects.toThrow(/429/);
+    expect(heard.mock.calls).toHaveLength(1);
+  });
+
+  it("a timeout is not asked again, and a recognition that never answers is bounded and says so", async () => {
+    const timedOut = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const speech = sequence(() => { throw timedOut; }, audio);
+    await expect(createOpenAiSpeechSynthesizer({ baseUrl: "http://mp/v1", fetchImpl: speech })("hi")).rejects.toThrow(/timeout/);
+    expect(speech.mock.calls).toHaveLength(1);
+    // A real hang, against the real timer: the request is given a signal and gives up on it.
+    const hanging = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason));
+    })) as unknown as typeof fetch & { mock: { calls: unknown[] } };
+    await expect(createOpenAiTranscriber({ baseUrl: "http://mp/v1", fetchImpl: hanging, timeoutMs: 40 })(new Uint8Array([0]), fmt))
+      .rejects.toThrow("transcription timed out after 40 ms");
+    expect(hanging.mock.calls).toHaveLength(1);
+  });
+});
+
 describe("speech from a service, espeak-ng when it fails", () => {
   it("posts the sentence, asks for WAV, and returns it", async () => {
     const fetchImpl = vi.fn(async () => new Response(wav(), { status: 200, headers: { "content-type": "audio/wav" } })) as unknown as typeof fetch;

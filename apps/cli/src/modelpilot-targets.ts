@@ -160,6 +160,7 @@ export async function runModelPilotCheck(
   const rows = await runChecks({
     baseUrl: target.baseUrl, apiKey: target.apiKey, ...(env.MODELPILOT_MODEL?.trim() ? { model: env.MODELPILOT_MODEL.trim() } : {}), reasoningEffort: env.MODELPILOT_REASONING_EFFORT?.trim() || "low",
     ...(opts.runs ? { runs: opts.runs } : {}),
+    speech: true,
     onRow: (r) => io.out(`  ${r.verdict.padEnd(10)} ${r.name}\n`),
   });
   io.out("\n" + formatChecks(rows, name, target.baseUrl));

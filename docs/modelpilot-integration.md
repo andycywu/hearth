@@ -550,6 +550,16 @@ a new world path by default, with a test per category of thing that must not
 cross. The server-side half (retention, training use, tool egress) has to be
 implemented in ModelPilot before it can be claimed anywhere, and it is not.
 
+### The speech routes, checked
+
+`hearth modelpilot check` ends with three rows that need no microphone and play nothing: an English sentence and a
+Chinese one are each asked for as speech and have to come back as a WAV, and the English audio is sent back to be
+recognised and has to come back as its own words, with whatever confidence and language the service reports. A
+language the service will not speak for this key fails its own row with the service's reason.
+
+Both routes are asked once more on a failure that is a bad moment — unreachable, or 5xx — and never on a 429, another
+4xx or a timeout. Recognition gives up after 30 seconds.
+
 ### Sessions and language
 
 Recognition and speech requests also carry `session_id`, `languages` and, where it is known, `language` — the

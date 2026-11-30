@@ -401,8 +401,39 @@ export interface OpenAiTranscriberOptions {
   verbose?: boolean;
   /** Each transcript with what came with it, for a host that decides how far to trust the words. */
   onResult?: (result: TranscriptResult) => void;
+  /** Give up on a recognition that has not answered by then. Default 30 000 ms — three times the slowest measured from the Pi. */
+  timeoutMs?: number;
   /** Injected in tests. */
   fetchImpl?: typeof fetch;
+}
+
+/** The slowest recognition measured from the Pi was 12.8 s (2026-11-13); past this it is not coming. */
+export const TRANSCRIBE_TIMEOUT_MS = 30_000;
+
+function isTimeout(err: unknown): boolean {
+  const name = (err as { name?: string } | undefined)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+/**
+ * One more try, for the two failures that are a bad moment rather than an answer: the service could not be reached,
+ * or it answered 5xx. The speech routes get what the chat route already had. On 2026-11-13 one request in four to
+ * the speech route was `503 audio_providers_unavailable`, and each one cost a reply in espeak-ng's voice.
+ *
+ * Never for a 429 — asking again is what it is asking us not to do — nor for any other 4xx, which is an answer; nor
+ * for a timeout, where a second wait of the same length is the opposite of help to someone standing at the box.
+ */
+export async function onceMore(send: () => Promise<Response>): Promise<Response> {
+  let res: Response;
+  try {
+    res = await send();
+  } catch (err) {
+    if (isTimeout(err)) throw err;
+    return send();
+  }
+  if (res.status < 500) return res;
+  await res.body?.cancel().catch(() => {});
+  return send();
 }
 
 /**
@@ -417,23 +448,36 @@ export interface OpenAiTranscriberOptions {
 export function createOpenAiTranscriber(opts: OpenAiTranscriberOptions): Transcriber {
   const doFetch = opts.fetchImpl ?? fetch;
   const base = opts.baseUrl.replace(/\/$/, "");
+  const timeoutMs = opts.timeoutMs ?? TRANSCRIBE_TIMEOUT_MS;
   return async (audio) => {
-    const form = new FormData();
-    form.append("file", new Blob([audio as BlobPart], { type: "audio/wav" }), "capture.wav");
-    form.append("model", opts.model ?? "whisper-1");
-    // Asked per recording: what language to expect can depend on what was just said to the person.
-    const language = opts.languageHint?.() ?? opts.language;
-    if (language) form.append("language", language);
-    // What the host says about the conversation this recording belongs to (a session id, the languages to choose
-    // among). A service that does not know a field ignores it; measured against ModelPilot on 2026-11-13.
-    for (const [name, value] of Object.entries(opts.extraFields?.() ?? {})) if (value) form.append(name, value);
-    if (opts.prompt) form.append("prompt", opts.prompt);
-    if (opts.verbose) form.append("response_format", "verbose_json");
-    const res = await doFetch(`${base}/audio/transcriptions`, {
-      method: "POST",
-      headers: opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {},
-      body: form,
-    });
+    const build = (): FormData => {
+      const form = new FormData();
+      form.append("file", new Blob([audio as BlobPart], { type: "audio/wav" }), "capture.wav");
+      form.append("model", opts.model ?? "whisper-1");
+      // Asked per recording: what language to expect can depend on what was just said to the person.
+      const language = opts.languageHint?.() ?? opts.language;
+      if (language) form.append("language", language);
+      // What the host says about the conversation this recording belongs to (a session id, the languages to choose
+      // among). A service that does not know a field ignores it; measured against ModelPilot on 2026-11-13.
+      for (const [name, value] of Object.entries(opts.extraFields?.() ?? {})) if (value) form.append(name, value);
+      if (opts.prompt) form.append("prompt", opts.prompt);
+      if (opts.verbose) form.append("response_format", "verbose_json");
+      return form;
+    };
+    let res: Response;
+    try {
+      res = await onceMore(() => doFetch(`${base}/audio/transcriptions`, {
+        method: "POST",
+        headers: opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {},
+        body: build(),
+        signal: AbortSignal.timeout(timeoutMs),
+      }));
+    } catch (err) {
+      // Until 2026-11-30 this request had no bound at all: a service that accepted the upload and never answered
+      // held the turn, and the microphone behind it, for as long as it liked.
+      if (isTimeout(err)) throw new Error(`transcription timed out after ${timeoutMs} ms`);
+      throw err;
+    }
     if (!res.ok) {
       throw new Error(`transcription failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
     }
@@ -527,7 +571,7 @@ export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): Speech
   // Whether to ask for a pace at all. Cleared for the rest of the run the first time the service refuses one, so a
   // refusal costs one extra request, not one per sentence.
   let pace = opts.speed !== undefined && opts.speed !== 1 ? opts.speed : undefined;
-  const ask = (text: string, speed: number | undefined): Promise<Response> => doFetch(`${base}/audio/speech`, {
+  const ask = (text: string, speed: number | undefined): Promise<Response> => onceMore(() => doFetch(`${base}/audio/speech`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(opts.apiKey ? { authorization: `Bearer ${opts.apiKey}` } : {}) },
     body: JSON.stringify({
@@ -536,7 +580,7 @@ export function createOpenAiSpeechSynthesizer(opts: OpenAiSpeechOptions): Speech
       ...(opts.extraBody?.(text) ?? {}),
     }),
     signal: AbortSignal.timeout(opts.timeoutMs ?? 8_000),
-  });
+  }));
   return async (text) => {
     let res = await ask(text, pace);
     if (res.status >= 400 && res.status < 500 && pace !== undefined) {

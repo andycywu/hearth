@@ -13,7 +13,21 @@ const KEY = "mp_live_NOT-A-REAL-test-key";
 let server: Server | undefined;
 afterEach(async () => { await new Promise<void>((r) => (server ? server.close(() => r()) : r())); server = undefined; });
 
-interface Fake { streaming?: boolean; wrongIndex?: boolean; leakKey?: boolean; toolOnce?: boolean }
+interface Fake {
+  streaming?: boolean; wrongIndex?: boolean; leakKey?: boolean; toolOnce?: boolean;
+  /** The speech routes: `refuseChinese` answers the Chinese sentence as the hosted service did on 2026-11-13; `mishears` returns other words. */
+  refuseChinese?: boolean; mishears?: boolean;
+}
+
+/** One second of silence at 24 kHz: a WAV a check can read the facts of. */
+function silentWav(): Buffer {
+  const data = Buffer.alloc(48_000);
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0); head.writeUInt32LE(36 + data.length, 4); head.write("WAVE", 8); head.write("fmt ", 12);
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(24_000, 24);
+  head.writeUInt32LE(48_000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
 
 async function fake(o: Fake = {}): Promise<{ url: string; seen: string[] }> {
   const seen: string[] = [];
@@ -32,6 +46,18 @@ async function fake(o: Fake = {}): Promise<{ url: string; seen: string[] }> {
     if (req.url === "/v1/models") {
       if (o.leakKey) return json(res, 500, { error: { message: `upstream rejected ${KEY}` } });
       return json(res, 200, { data: [{ id: "openai-mini", availability: { routable: true } }, { id: "claude-sonnet", availability: { routable: true } }] });
+    }
+    if (req.url === "/v1/audio/speech") {
+      const asked = JSON.parse(await read(req)) as { input: string };
+      if (o.refuseChinese && /[\u4e00-\u9fff]/.test(asked.input)) {
+        return json(res, 422, { error: { code: "no_allowed_audio_capability", message: "No allowed speech target supports this language and speed." } });
+      }
+      res.writeHead(200, { "content-type": "audio/wav" });
+      return res.end(silentWav());
+    }
+    if (req.url === "/v1/audio/transcriptions") {
+      await read(req);
+      return json(res, 200, { text: o.mishears ? "The volley is not plenty." : " The volume is now twenty.", language: "en", confidence: 0.79 });
     }
     const body = JSON.parse(await read(req));
     const hasToolResult = body.messages.some((m: { role: string }) => m.role === "tool");
@@ -78,6 +104,43 @@ describe("hearth modelpilot check", () => {
     expect(rows.find((r) => r.name.startsWith("6"))?.detail).toContain('merged by index into {"device":"hearth"}');
     expect(rows.find((r) => r.name.startsWith("3"))?.detail).toContain("30 text chunks");
     expect(checkExitCode(rows)).toBe(0);
+  });
+
+  it("the speech routes: a sentence out as a WAV in two languages, and the English one back in as its words", async () => {
+    const { url, seen } = await fake();
+    const rows = (await runChecks({ baseUrl: url, apiKey: KEY, speech: true })).filter((r) => /^1[234] /.test(r.name));
+    expect(rows.map((r) => `${r.verdict} ${r.name}`)).toEqual([
+      "verified 12 speech: an English sentence comes back as a WAV",
+      "verified 13 speech: a Chinese sentence comes back as a WAV",
+      "verified 14 recognition: that English audio comes back as its words",
+    ]);
+    expect(rows[0]!.detail).toBe("48044 bytes of WAV, 24000 Hz, 1 s of audio");
+    expect(rows[2]!.detail).toBe('heard "The volume is now twenty." for "The volume is now twenty."; confidence 0.79, language en');
+    expect(seen.filter((s) => s.includes("/audio/"))).toEqual(["POST /v1/audio/speech", "POST /v1/audio/speech", "POST /v1/audio/transcriptions"]);
+  });
+
+  // 2026-11-13 and after: the hosted service spoke English and refused Chinese with this box's key.
+  it("a language the service refuses fails its own row with the service's reason, and the others still pass", async () => {
+    const { url } = await fake({ refuseChinese: true });
+    const rows = (await runChecks({ baseUrl: url, apiKey: KEY, speech: true })).filter((r) => /^1[234] /.test(r.name));
+    expect(rows.map((r) => r.verdict)).toEqual(["verified", "failed", "verified"]);
+    expect(rows[1]!.detail).toMatch(/^HTTP 422: .*no_allowed_audio_capability/);
+    expect(checkExitCode(rows)).toBe(1);
+  });
+
+  it("audio that comes back as other words is unverified, not failed: the route answered, the recogniser misheard", async () => {
+    const { url } = await fake({ mishears: true });
+    const rows = await runChecks({ baseUrl: url, apiKey: KEY, speech: true });
+    const heard = rows.find((r) => r.name.startsWith("14"))!;
+    expect(heard.verdict).toBe("unverified");
+    expect(heard.detail).toContain('heard "The volley is not plenty."');
+  });
+
+  it("the speech rows are only run when asked for", async () => {
+    const { url, seen } = await fake();
+    const rows = await runChecks({ baseUrl: url, apiKey: KEY });
+    expect(rows.some((r) => /speech|recognition/.test(r.name))).toBe(false);
+    expect(seen.some((s) => s.includes("/audio/"))).toBe(false);
   });
 
   it("a provider that cannot stream fails exactly the streamed rows, with the service's own reason, and the rest still pass", async () => {

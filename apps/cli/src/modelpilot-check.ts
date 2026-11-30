@@ -36,6 +36,24 @@ export interface CheckOptions {
   now?: () => number;
   /** Called as each row is finished, so a slow check shows progress. */
   onRow?: (row: CheckRow) => void;
+  /**
+   * Also check the two speech routes: a sentence in each of two languages comes back as a WAV, and the English one,
+   * sent back to be recognised, comes back as its own words. Nothing is played and no microphone is used.
+   */
+  speech?: boolean;
+}
+
+const SPOKEN_EN = "The volume is now twenty.";
+const SPOKEN_ZH = "音量已調到二十。";
+
+/** What a WAV says about itself, or undefined when the bytes are not one. */
+function wavFacts(bytes: Uint8Array): { rate: number; seconds: number } | undefined {
+  const tag = (at: number): string => String.fromCharCode(...bytes.subarray(at, at + 4));
+  if (bytes.length < 44 || tag(0) !== "RIFF" || tag(8) !== "WAVE") return undefined;
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const rate = v.getUint32(24, true), channels = v.getUint16(22, true), bits = v.getUint16(34, true);
+  const perSecond = rate * channels * (bits / 8);
+  return perSecond > 0 ? { rate, seconds: Math.round(((bytes.length - 44) / perSecond) * 10) / 10 } : undefined;
 }
 
 const TOOL = {
@@ -353,6 +371,59 @@ export async function runChecks(o: CheckOptions): Promise<CheckRow[]> {
     }
     stats(`10 ${runs}× chat, not streamed`, plain);
     stats(`11 ${runs}× chat, streamed`, streamedRuns);
+  }
+  // 12, 13, 14 ---- the speech routes: a sentence out as audio in two languages, and that audio back in as words
+  if (o.speech) {
+    const auth = { authorization: `Bearer ${o.apiKey}` };
+    const speak = async (input: string, language: string): Promise<{ status: number; ms: number; bytes: Uint8Array }> => {
+      const started = now();
+      const res = await doFetch(`${base}/v1/audio/speech`, {
+        method: "POST", headers: { ...auth, "content-type": "application/json" },
+        body: JSON.stringify({ model: "auto", input, voice: "default", response_format: "wav", language }),
+        signal: AbortSignal.timeout(timeout),
+      });
+      return { status: res.status, ms: now() - started, bytes: new Uint8Array(await res.arrayBuffer()) };
+    };
+    const spoken = async (input: string, language: string): Promise<Omit<CheckRow, "name"> & { audio?: Uint8Array }> => {
+      const r = await speak(input, language);
+      if (r.status !== 200) return { ...bad(r.status, new TextDecoder().decode(r.bytes)), ms: r.ms };
+      const facts = wavFacts(r.bytes);
+      if (!facts) return { verdict: "failed", detail: `200, but ${r.bytes.length} bytes that are not a WAV`, ms: r.ms };
+      return { verdict: "verified", detail: `${r.bytes.length} bytes of WAV, ${facts.rate} Hz, ${facts.seconds} s of audio`, ms: r.ms, audio: r.bytes };
+    };
+    let english: Uint8Array | undefined;
+    await guard("12 speech: an English sentence comes back as a WAV", async () => {
+      const { audio, ...row } = await spoken(SPOKEN_EN, "en");
+      english = audio;
+      return row;
+    });
+    await guard("13 speech: a Chinese sentence comes back as a WAV", async () => {
+      const { audio: _audio, ...row } = await spoken(SPOKEN_ZH, "zh");
+      return row;
+    });
+    await guard("14 recognition: that English audio comes back as its words", async () => {
+      if (!english) return { verdict: "unverified", detail: "no audio to send: row 12 did not produce any" };
+      const form = new FormData();
+      form.append("file", new Blob([english as BlobPart], { type: "audio/wav" }), "check.wav");
+      form.append("model", "auto");
+      form.append("response_format", "verbose_json");
+      const started = now();
+      const res = await doFetch(`${base}/v1/audio/transcriptions`, { method: "POST", headers: auth, body: form, signal: AbortSignal.timeout(timeout) });
+      const text = await res.text();
+      const ms = now() - started;
+      if (res.status !== 200) return { ...bad(res.status, text), ms };
+      let body: { text?: unknown; confidence?: unknown; language?: unknown };
+      try { body = JSON.parse(text) as typeof body; } catch { return { verdict: "failed", detail: "200, but the body is not JSON", ms }; }
+      if (typeof body.text !== "string") return { verdict: "failed", detail: "200, but no text field", ms };
+      const heard = body.text.toLowerCase();
+      const right = heard.includes("volume") && /twenty|20/.test(heard);
+      const extras = [
+        typeof body.confidence === "number" ? `confidence ${body.confidence.toFixed(2)}` : "no confidence reported",
+        typeof body.language === "string" ? `language ${body.language}` : "no language reported",
+      ].join(", ");
+      // The route answered either way; whether it heard the sentence is the recogniser's quality, not the contract.
+      return { verdict: right ? "verified" : "unverified", detail: `heard "${redact(body.text.trim())}" for "${SPOKEN_EN}"; ${extras}`, ms };
+    });
   }
   return rows;
 }
