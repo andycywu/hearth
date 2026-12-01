@@ -42,6 +42,20 @@ export interface CecTargetOptions {
   remoteTv?: boolean;
   /** The graph node the TV's power belongs to. Default `tv`. */
   tvNodeId?: string;
+  /**
+   * How long a power command waits for the device to get there before it returns, asking its power status as it
+   * waits. Default 0: return as soon as the bus took the message.
+   *
+   * A television does not go to standby the moment it is told. On the first real set this was tried on
+   * (2026-12-01) the read-back that follows the command arrived while the panel was still on, and a set that was
+   * in standby six seconds later had been reported `failed`. The wait ends early when the device says it is there,
+   * and at once when it does not answer — a device that never reports its power is `unverified`, not slow.
+   */
+  settleMs?: number;
+  /** Between two askings. Default 1000. */
+  settleEveryMs?: number;
+  /** Substituted in tests. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface CecCapabilityOptions {
@@ -129,8 +143,22 @@ export function toolSuffix(deviceId: string): string {
 export function cecHandlers(
   transport: CecTransport,
   targets: CecCapabilityOptions[],
+  opts: Pick<CecTargetOptions, "settleMs" | "settleEveryMs" | "sleep"> = {},
 ): Record<string, CapabilityHandler> {
   const handlers: Record<string, CapabilityHandler> = {};
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  /** Wait for the device to say it is `want`, up to `settleMs`. Says nothing itself: the read-back that follows is what counts. */
+  const settle = async (logical: CecDevice["logical"], want: "on" | "standby"): Promise<void> => {
+    let left = opts.settleMs ?? 0;
+    const every = opts.settleEveryMs ?? 1_000;
+    while (left > 0) {
+      let state: string;
+      try { state = await transport.powerStatus(logical); } catch { return; }
+      if (state === want || state === "unknown") return;
+      await sleep(Math.min(every, left));
+      left -= every;
+    }
+  };
   for (const { deviceId, device } of targets) {
     handlers[`${deviceId}.power.status`] = async () => {
       const state = await transport.powerStatus(device.logical);
@@ -152,6 +180,7 @@ export function cecHandlers(
       // TV", which is not a wake-up; everything else on the bus wakes on that.
       if (device.logical === CEC_ADDRESS_TV && transport.imageViewOn) {
         await transport.imageViewOn(device.logical);
+        await settle(device.logical, "on");
         return {};
       }
       if (!device.physical) {
@@ -162,11 +191,13 @@ export function cecHandlers(
         );
       }
       await transport.wake(device);
+      await settle(device.logical, "on");
       return {};
     };
 
     handlers[`${deviceId}.power.off`] = async () => {
       await transport.standby(device.logical);
+      await settle(device.logical, "standby");
       return {};
     };
   }
@@ -224,8 +255,9 @@ export function cecTargets(graph: DeviceGraph, found: CecDevice[], opts: CecTarg
 export async function createCecTools(
   transport: CecTransport,
   targets: CecCapabilityOptions[],
+  opts: Pick<CecTargetOptions, "settleMs" | "settleEveryMs" | "sleep"> = {},
 ): Promise<Tool[]> {
   if (!(await transport.available())) return [];
   const capabilities = targets.flatMap((t) => createCecCapabilities(t.deviceId));
-  return toolsFromCapabilities(capabilities, cecHandlers(transport, targets));
+  return toolsFromCapabilities(capabilities, cecHandlers(transport, targets, opts));
 }

@@ -21,6 +21,16 @@ describe("which sentences are a question about the set", () => {
     }
   });
 
+  it("takes the question with what is left of the wake word still in front of it", () => {
+    // As recognised on the Pi: the detector's pre-roll replays the end of the word.
+    for (const said of ["小爐現在音量多少?", "小爐小爐，現在音量多少", "小炉 现在音量多少", "Hearth, what's the volume?", "heart what is the volume", "hey hearth, how loud is it"]) {
+      expect(statusAsked(said), said).toBe("volume");
+    }
+    expect(statusAsked("小爐有沒有靜音")).toBe("mute");
+    expect(statusAsked("hearth")).toBeUndefined();
+    expect(statusAsked("小爐小爐")).toBeUndefined();
+  });
+
   it("leaves everything else alone — a command, a longer question, a sentence that only mentions the word", () => {
     for (const said of [
       "volume up", "set the volume to 20", "音量調到二十", "靜音", "what's the volume on that new album", "what's the weather",

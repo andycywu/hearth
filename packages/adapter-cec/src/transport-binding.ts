@@ -42,7 +42,7 @@ export function createCecTransport(bus: CecTransport, opts: CecTargetOptions = {
 
       return {
         capabilities: targets.flatMap((t) => createCecCapabilities(t.deviceId)),
-        tools: await createCecTools(bus, targets),
+        tools: await createCecTools(bus, targets, opts),
         note: `${targets.length} device(s) reachable: ${targets.map((t) => t.deviceId).join(", ")}`,
       };
     },

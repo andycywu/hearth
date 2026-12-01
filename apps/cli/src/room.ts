@@ -59,6 +59,9 @@ export async function hostStatusTool(read?: () => Promise<unknown>): Promise<Too
   );
 }
 
+/** How long a CEC power command waits for the device to get there (adapter-cec `settleMs`): a set takes seconds to go dark. */
+export const CEC_SETTLE_MS = 8_000;
+
 export async function assembleRoom(
   opts: CliOptions,
   platform: PlatformProvider,
@@ -128,5 +131,5 @@ async function defaultTransports(opts: CliOptions): Promise<DeviceTransport[]> {
   ]);
   // `remoteTv`: this box is a playback device on one of the TV's HDMI ports, not the TV, so the TV at CEC
   // address 0 is a device to drive — and its power is what "turn off the tv" means.
-  return [createCecTransport(createLinuxCecTransport({ device: opts.cec }), { remoteTv: true })];
+  return [createCecTransport(createLinuxCecTransport({ device: opts.cec }), { remoteTv: true, settleMs: CEC_SETTLE_MS })];
 }

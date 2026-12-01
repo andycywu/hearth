@@ -249,3 +249,23 @@ Living Room
   start of turn → first sound median 195. The time a person waits is the recogniser's, by a factor of twenty over
   everything the box does. `get_throttled` was `0x0` at boot, for the first time since 2026-11-10, and `0x50000`
   after each run: the supply holds idle and not under load. Not a person's voice in any of it.
+- **2026-12-01, nobody in the room, the Pi's sink muted (at `58df769` plus the three fixes below).** The set had
+  moved address again. `hearth modelpilot check` against the hosted service: 10 verified, 1 unverified (streamed
+  chat: 118 chunks, the first with the end), 1 failed (Chinese speech, `422 no_allowed_audio_capability`); English
+  speech 1.7 s of 24 kHz WAV, and that audio recognised as "The volume is now 20." for "…twenty", confidence 0.71.
+  Typed questions, each one read of the set and no model: "The volume is 17.", 「現在音量是 17。」, "It isn't
+  muted.", "It's on HDMI 4.", 「現在是 HDMI 4。」. With `wakeDetector` taken out of a copy of the config the start
+  line was still `wake word kws:hearth+heart+小爐小爐`. The Chinese volume clip was heard as `小爐現在音量多少?`
+  and went to the model (stopped after 11 s) until the wake-word residue was taken off; then 「現在音量是 27。」,
+  transcript → reply 83 ms, first sound 227 ms. The Chinese "volume 20" clip (heard `小爐 音量掉到20`) with a
+  SIGINT sent as it was heard: `= tv.audio.set_volume(level=20) — verified · read 20`, `hearth: stopping — …`,
+  the reply was already being spoken and was finished, exit 0 after 5.6 s. The record of that turn:
+  `world.changed {"tv.volume": {"to": 20}}`, `model {"local": 1}`; `listen` was missing from every spoken turn
+  until it was timed on the wall clock, then `listen: 520` on a mute clip (heard `叫盧靜音`, 「已靜音。」).
+  "Turn off the tv" with `--yes`: `tv.power.off — failed (read back devices.tv.power = on …)` while `cec-ctl`
+  six seconds later said `standby`; with the CEC settle wait, `verified · read standby`, and "turn on the tv"
+  `verified · read on`, the set back on HDMI 4. Recognition for the four spoken turns: 4.7 to 7.3 s. The volume
+  read 17 early in the session and 27 later with no command from this box in between; not explained. The two
+  English synthetic clips were not caught by the keyword spotter, fed to it directly as well; the Chinese ones
+  were. Volume and mute were put back. `get_throttled`: `0x0` at boot, `0x50005` after the first run under load,
+  `0x50000` from then on. Not a person's voice in any of it.

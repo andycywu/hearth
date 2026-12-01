@@ -51,6 +51,32 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The Pi and the real set, the same afternoon: three things the simulator could not have found (2026-12-01).**
+  The day's work was run on the Pi against the television; the note at the end of
+  `docs/platform/reports/pi3b-titanos-mt9620.md` has the readings. Three of them changed code.
+  - **A television that went to standby was reported as failed.** "Turn off the tv" over CEC: the set was in
+    standby six seconds later, and the read-back had arrived while the panel was still on — `failed (read back
+    devices.tv.power = on)`. The CEC power commands can now wait for the device to say it has got there
+    (`settleMs` in `packages/adapter-cec`, asked once a second, eight seconds on a Pi), ending early when it does
+    and at once when it does not answer at all. Run again on the set: `tv.power.off — verified · read standby`,
+    then `tv.power.on — verified · read on`.
+  - **The spoken question did not match the typed one.** 「小爐小爐，現在音量多少」 is recognised as
+    「小爐現在音量多少?」 — the detector's pre-roll replays the end of the wake word — which is not the whole
+    question, so it went to the model and took eleven seconds. What is left of the built-in wake words is now taken
+    off before the question is looked for. Run again: 「現在音量是 27。」, 83 ms from transcript to reply.
+  - **No spoken turn had a wake → end-of-speech time.** The interval subtracted two `at_ms` values that are on
+    different clocks: the voice detector is reset when the wake word fires and counts from there. It is timed on
+    the wall clock as the events arrive now, and the next spoken turn's record had `listen: 520`.
+  Confirmed without a change: `hearth modelpilot check` against the hosted service (10 verified, the streamed-chat
+  row unverified, Chinese speech failed with `422 no_allowed_audio_capability` as expected); the keyword spotter
+  chosen with no `wakeDetector` in the config; the questions typed, five of five right against the set's own
+  readings; a stop signal during a spoken turn — the step was verified, nothing further was sent, exit 0; the
+  turn record's room and planner fields.
+  Seen and not fixed: a stop that arrives while the reply is being spoken waits for the sentence to finish (5.6 s)
+  rather than cutting it; the two English synthetic clips were not caught by the keyword spotter today though the
+  Chinese ones were, cause not found; `get_throttled` was `0x0` at boot and `0x50005` under load, so no time taken
+  today is a latency to quote. 1566 tests.
+
 - **"What's the volume?" is answered by reading it, and "turn off the tv" reaches the module's standby
   (2026-12-01).** Both were limits the simulated television pinned the same morning.
   - A question about the set — how loud, is it muted, which input, in English or Chinese — was conversation: two

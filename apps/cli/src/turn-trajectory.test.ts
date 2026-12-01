@@ -117,39 +117,51 @@ describe("who planned, and what it said it cost", () => {
 });
 
 describe("wake word → end of speech", () => {
-  it("is the time between the two on the stream's clock, reported with the transcript", () => {
-    const clock = createListenClock();
-    expect(clock({ event: "wake", at_ms: 4_000 })).toBeUndefined();
-    expect(clock({ event: "speech_started", at_ms: 4_300 })).toBeUndefined();
-    expect(clock({ event: "speech_ended", at_ms: 6_100 })).toBeUndefined();
-    expect(clock({ event: "stt_result" })).toBe(2_100);
+  /** A clock the test moves, and the listen clock reading it. */
+  const timed = () => {
+    let t = 0;
+    const clock = createListenClock(() => t);
+    return (event: string, at: number): number | undefined => { t = at; return clock({ event }); };
+  };
+
+  it("is the time between the two as they arrive, reported with the transcript", () => {
+    const at = timed();
+    expect(at("wake", 4_000)).toBeUndefined();
+    expect(at("speech_started", 4_300)).toBeUndefined();
+    expect(at("speech_ended", 6_100)).toBeUndefined();
+    expect(at("stt_result", 11_000)).toBe(2_100);          // however long recognition then took
+  });
+
+  it("does not use the events' own at_ms: the voice detector's restarts at the wake word and the wake's does not", () => {
+    // As logged on the Pi: wake at 3000 on the stream's clock, speech_ended at 2600 on the detector's.
+    let t = 50_000;
+    const clock = createListenClock(() => t);
+    clock({ event: "wake", at_ms: 3_000 } as { event: string });
+    t = 52_700;
+    clock({ event: "speech_ended", at_ms: 2_600 } as { event: string });
+    expect(clock({ event: "stt_result" })).toBe(2_700);
   });
 
   it("counts through a wake word that was followed by a pause, to the end of the sentence that came after", () => {
-    const clock = createListenClock();
-    clock({ event: "wake", at_ms: 1_000 });
-    clock({ event: "speech_ended", at_ms: 1_600 });
-    clock({ event: "wake_tail" });
-    clock({ event: "speech_ended", at_ms: 4_200 });
-    expect(clock({ event: "stt_result" })).toBe(3_200);
+    const at = timed();
+    at("wake", 1_000); at("speech_ended", 1_600); at("wake_tail", 1_600); at("speech_ended", 4_200);
+    expect(at("stt_result", 9_000)).toBe(3_200);
   });
 
   it("counts from the window opened after a question, when there was no wake word", () => {
-    const clock = createListenClock();
-    clock({ event: "armed", at_ms: 10_000 });
-    clock({ event: "speech_ended", at_ms: 11_500 });
-    expect(clock({ event: "stt_result" })).toBe(1_500);
+    const at = timed();
+    at("armed", 10_000); at("speech_ended", 11_500);
+    expect(at("stt_result", 12_000)).toBe(1_500);
   });
 
   it("gives no number when there was no wake to count from, and never carries one into the next utterance", () => {
-    const clock = createListenClock();
-    clock({ event: "speech_ended", at_ms: 2_000 });
-    expect(clock({ event: "stt_result" })).toBeUndefined();
-    clock({ event: "wake", at_ms: 5_000 });
-    clock({ event: "speech_ended", at_ms: 6_000 });
-    expect(clock({ event: "stt_result" })).toBe(1_000);
-    clock({ event: "speech_ended", at_ms: 9_000 });
-    expect(clock({ event: "stt_result" })).toBeUndefined();
+    const at = timed();
+    at("speech_ended", 2_000);
+    expect(at("stt_result", 3_000)).toBeUndefined();
+    at("wake", 5_000); at("speech_ended", 6_000);
+    expect(at("stt_result", 7_000)).toBe(1_000);
+    at("speech_ended", 9_000);
+    expect(at("stt_result", 9_500)).toBeUndefined();
   });
 });
 

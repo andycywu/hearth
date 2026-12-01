@@ -127,18 +127,22 @@ export async function createLocalListener(
 
 /**
  * How long the person took: from the moment the box began listening for a command — the wake word, or the window it
- * opens after asking a question — to the end of their speech. Both ends are on the audio stream's own clock, so a
- * recognition that held the process up does not stretch it. Fed every pipeline event; answers on `stt_result`, and
+ * opens after asking a question — to the end of their speech. Fed every pipeline event; answers on `stt_result`, and
  * only when both ends were seen for that utterance (without a wake detector there is no first end, and no number).
+ *
+ * Timed on the wall clock, as the events arrive. The events carry an `at_ms`, and the first version subtracted
+ * those: on the Pi no spoken turn got a number, because the voice detector is reset when the wake word fires and
+ * counts its `at_ms` from there, while the wake's own is on the stream's clock — the end came out earlier than the
+ * start (2026-12-01). Two clocks that look alike in a log are still two clocks.
  */
-export function createListenClock(): (e: { event: string; at_ms?: unknown }) => number | undefined {
+export function createListenClock(now: () => number = Date.now): (e: { event: string }) => number | undefined {
   let since: number | undefined;
   let ended: number | undefined;
   return (e) => {
-    if (e.event === "wake" || e.event === "armed") { since = Number(e.at_ms); ended = undefined; }
-    else if (e.event === "speech_ended") ended = Number(e.at_ms);
+    if (e.event === "wake" || e.event === "armed") { since = now(); ended = undefined; }
+    else if (e.event === "speech_ended") ended = now();
     else if (e.event === "stt_result") {
-      const ms = since !== undefined && ended !== undefined && Number.isFinite(ended - since) && ended >= since ? ended - since : undefined;
+      const ms = since !== undefined && ended !== undefined && ended >= since ? Math.round(ended - since) : undefined;
       since = undefined; ended = undefined;
       return ms;
     }
