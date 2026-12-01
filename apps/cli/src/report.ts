@@ -25,6 +25,7 @@ import { assembleRoom, type RoomDeps } from "./room.js";
 
 import { actionProviders, providerNotes } from "./providers.js";
 import type { TvModule } from "./tv-module.js";
+import { turnNotes, type TurnRecord } from "./turn-log.js";
 
 export interface ReportIo {
   out: (text: string) => void;
@@ -59,11 +60,13 @@ export async function runReport(
   deps: Omit<RoomDeps, "persist"> & {
     /** The television module this run drives the set through, if any — so the report can say which actions are its. */
     tv?: TvModule | undefined;
+    /** The turns this box has recorded, if it keeps a record: summarised into the report as counts and times. */
+    turns?: (() => Promise<TurnRecord[]>) | undefined;
   } = {},
 ): Promise<number> {
   const log = (line: string): void => { if (!opts.quiet) io.err(`hearth: ${line}\n`); };
 
-  const { tv, ...roomDeps } = deps;
+  const { tv, turns, ...roomDeps } = deps;
   const room = await assembleRoom(opts, platform, { ...roomDeps, persist: false });
   for (const note of [...room.notes, ...room.tree]) log(note);
 
@@ -101,6 +104,9 @@ export async function runReport(
       // The module's keys, if it has them, are the module's; otherwise the box is asked whether it can press any.
       keysAvailable: tv?.navigation ? undefined : await Promise.resolve(platform.navigation.isAvailable?.()).catch(() => undefined),
     })),
+    // How the turns this box has actually had went, and how long each part took. A record that cannot be read is
+    // left out rather than reported as empty.
+    ...turnNotes(await Promise.resolve(turns?.()).catch(() => undefined) ?? []),
   ];
 
   const report = await collectDeviceReport({

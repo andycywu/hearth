@@ -51,6 +51,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A turn's record now holds the room, the planner and the pause (2026-12-01).** The record kept since 2026-11-19
+  said what was done and how long it took, but not the state it was done in. Each line now also carries what the
+  box believed about the room when the turn began and the facts that were different when it ended
+  (`"tv.volume": {"from": 20, "to": 10}`), who planned — this box with no model, ModelPilot, or this box after
+  ModelPilot gave nothing usable — with the cost ModelPilot reported for its plans, and the time from the wake word
+  (or the window opened after a question) to the end of the person's speech, taken on the audio stream's own clock.
+  `hearth turns` adds those to its summary, and `hearth report` on a box that keeps a record gains three `turn log:`
+  notes of counts and times — never the words, because a report is pasted into an issue. Learned while testing it:
+  a box that has just started believes nothing about the room, so the first record after a start has no `before`
+  and its changes have no `from`. That is written down as it is; the record does not query the television to have
+  something to say, since six queries a turn would slow the thing being measured. A plan ModelPilot made with no
+  cost reported is said as "no cost reported", not as free. Still not kept: token counts (ModelPilot's plan answer
+  carries a cost and no usage) and the cost of a conversation turn, which the router does not report to the box.
+  Tested on ten commands against the mock living room — ten records, each with goal, steps, outcomes, state and
+  planner; not yet written on the Pi. Backlog HEA-P1-03. 1489 tests.
+
 - **Stopping in the middle of a turn is safe (2026-11-30).** A Ctrl-C or a `systemctl stop` used to land wherever
   it landed: between a command and its read-back, or — under `--serve` — it waited out the whole turn, spoken
   reply included. The first SIGINT or SIGTERM now ends the turn in progress on purpose: the step already sent is

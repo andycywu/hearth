@@ -53,7 +53,7 @@ export async function createLocalListener(
     /** Called when the detector hears the wake word, before the rest is recognised — with the word it heard, when the detector says. */
     onWake?: ((keyword?: string) => void) | undefined;
     /** Called with each recognised utterance's timings: how much audio there was and how long it took to become words. */
-    onRecognised?: ((info: { audioMs: number; recogniseMs: number }) => void) | undefined;
+    onRecognised?: ((info: { audioMs: number; recogniseMs: number; listenMs?: number }) => void) | undefined;
   },
 ): Promise<LocalListener> {
   const { config, warnings } = resolveEdgeVoiceConfig(env);
@@ -96,6 +96,7 @@ export async function createLocalListener(
     ? createWavFileInput({ path: config.audioDevice.slice("file:".length), format })
     : createArecordInput({ device: config.audioDevice, format }));
   if (fromFile) io.err(`hearth: listening to ${config.audioDevice.slice("file:".length)}, not a microphone\n`);
+  const listened = createListenClock();
   const pipeline = createPipeline({
     input: gated, stt: engine,
     ...(config.vadEnabled ? { vad: createEnergyVad({ format, ...(config.vadThreshold !== undefined ? { threshold: config.vadThreshold } : {}) }) } : {}),
@@ -104,7 +105,8 @@ export async function createLocalListener(
     log: (e: LogEvent) => {
       // The ring first, and whatever the terminal shows: a light is the only status a person across the room has.
       if (e.event === "wake") { opts.onWake?.(lastKeyword); lastKeyword = undefined; }
-      if (e.event === "stt_result") opts.onRecognised?.({ audioMs: Number(e.audio_duration_ms), recogniseMs: Number(e.stt_latency_ms) });
+      const listenMs = listened(e);
+      if (e.event === "stt_result") opts.onRecognised?.({ audioMs: Number(e.audio_duration_ms), recogniseMs: Number(e.stt_latency_ms), ...(listenMs !== undefined ? { listenMs } : {}) });
       const state = ringForPipelineEvent(e);
       if (state) void opts.ring?.show(state).catch(() => { /* a ring that cannot be written must not stop listening */ });
       if (opts.quiet) return;
@@ -121,4 +123,25 @@ export async function createLocalListener(
   });
   const listener = createEdgeListener({ pipeline, gate: gated });
   return { listener, stop: () => listener.stop(), addressed: Boolean(wake), arm: () => listener.arm() };
+}
+
+/**
+ * How long the person took: from the moment the box began listening for a command — the wake word, or the window it
+ * opens after asking a question — to the end of their speech. Both ends are on the audio stream's own clock, so a
+ * recognition that held the process up does not stretch it. Fed every pipeline event; answers on `stt_result`, and
+ * only when both ends were seen for that utterance (without a wake detector there is no first end, and no number).
+ */
+export function createListenClock(): (e: { event: string; at_ms?: unknown }) => number | undefined {
+  let since: number | undefined;
+  let ended: number | undefined;
+  return (e) => {
+    if (e.event === "wake" || e.event === "armed") { since = Number(e.at_ms); ended = undefined; }
+    else if (e.event === "speech_ended") ended = Number(e.at_ms);
+    else if (e.event === "stt_result") {
+      const ms = since !== undefined && ended !== undefined && Number.isFinite(ended - since) && ended >= since ? ended - since : undefined;
+      since = undefined; ended = undefined;
+      return ms;
+    }
+    return undefined;
+  };
 }

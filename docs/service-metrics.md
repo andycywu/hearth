@@ -145,7 +145,13 @@ measured rather than estimated from a terminal.
 What is in a line: the time, an opaque session id, whether the turn was spoken
 or typed, the session's language, the words that were acted on, each step with
 its outcome and what the device read back, the reply, and how long each stage
-took. What is never in it: audio, a picture, a credential, the install id. A
+took. Since 2026-12-01 also: what the box believed about the room when the turn
+began (volume, mute, input, which devices are on — the same short list the
+model is shown) and which of those facts the turn changed; who planned, and the
+cost ModelPilot reported for a plan it made; and the time from the wake word to
+the end of the sentence. The room's state is the box's belief, not a fresh
+reading: a box that has just started knows nothing, and its first record says
+nothing rather than something nobody observed. What is never in it: audio, a picture, a credential, the install id. A
 record is built from named fields, and anything that is not text, a number or a
 flag is dropped before it is written.
 
@@ -159,8 +165,13 @@ It is the household's, and theirs to see and to delete:
   keeps outcomes and timings.
 - It is bounded: two files of about a megabyte, the older replaced by the newer.
 
-No code in this repository uploads the file or reads it for any purpose but
-`hearth turns`. If that ever changes it will be a separate, opt-in command and a
+No code in this repository uploads the file. Two commands read it: `hearth
+turns`, and `hearth report`, which adds up to three notes — how many turns, how
+their steps ended, who planned them, the median and 95th-percentile times.
+Those notes hold counts and times only; what was said, what was answered and
+what state the room was in stay in the file. A report is something its owner
+chooses to paste somewhere, and `--no-turn-log` leaves the notes out along with
+the record. If that ever changes it will be a separate, opt-in command and a
 line in this section first.
 
 ## What this repo promises, and what changed

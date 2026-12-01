@@ -9,6 +9,12 @@
  * each step with its outcome and what was read back, the reply, and the time each stage took. `hearth turns` reads
  * it back as counts and percentiles; `hearth turns --forget` deletes it.
  *
+ * Since 2026-12-01 a line also says what the box believed about the room when the turn began and which of those
+ * facts the turn changed, who did the planning (this box, or ModelPilot, and what ModelPilot said it cost), and how
+ * long the person took from the wake word to the end of their sentence. A record of actions without the state they
+ * were taken in cannot be replayed or learned from; and "recognition takes five seconds" means little without
+ * knowing how long the sentence before it was.
+ *
  * This is the household's data and it is treated as that:
  *
  *  - It stays on the box. Nothing here sends it anywhere, and nothing else reads it.
@@ -48,8 +54,21 @@ export interface TurnRecord {
   speechFallback?: string;
   /** The turn threw; the message. */
   error?: string;
+  /**
+   * The room as the box believed it when the turn began — one known fact per line, as the model is shown them — and
+   * the facts that were different when it ended. `from` is absent where nothing was known before.
+   */
+  world?: { before?: string[]; changed?: Record<string, { from?: unknown; to?: unknown }> };
+  /**
+   * Who planned. `local`: plans this box closed with no model; `remote`: plans ModelPilot made; `fallback`: ModelPilot
+   * was asked, gave nothing usable, and this box planned; `chat`: conversation turns, always a model call; `cost`:
+   * what ModelPilot reported its plans cost, in USD — absent when it reported nothing, which is not the same as free.
+   */
+  model?: { local?: number; remote?: number; fallback?: number; chat?: number; cost?: number };
   /** Milliseconds. Each is absent when that stage did not happen or was not measured. */
   ms: {
+    /** The box began listening for the command (the wake word, or a question it had just asked) → end of speech. */
+    listen?: number;
     /** Length of the recording that was recognised. */
     audio?: number;
     /** End of speech → transcript. */
@@ -180,11 +199,56 @@ export function percentile(values: number[], p: number): number | undefined {
 }
 
 const STAGES: Array<[keyof TurnRecord["ms"], string]> = [
+  ["listen", "listening → end of speech"],
   ["recognise", "end of speech → transcript"],
   ["answer", "transcript → reply text"],
   ["firstSound", "start of turn → first sound"],
   ["turn", "whole turn"],
 ];
+
+const OUTCOME_ORDER = ["verified", "satisfied", "unverified", "unsupported", "failed", "denied", "skipped"];
+
+/** `7 verified, 1 failed` over every step of every record; empty when no step was recorded. */
+function stepsSaid(records: TurnRecord[]): string {
+  const outcomes: Record<string, number> = {};
+  for (const r of records) for (const [k, n] of Object.entries(r.outcomes ?? {})) outcomes[k] = (outcomes[k] ?? 0) + n;
+  return OUTCOME_ORDER.filter((k) => outcomes[k]).map((k) => `${outcomes[k]} ${k}`).join(", ");
+}
+
+/** Who planned, over every record that says: "6 on this box with no model, 2 by ModelPilot ($0.0031 reported), …". */
+function planningSaid(records: TurnRecord[]): string {
+  const sum = (key: keyof NonNullable<TurnRecord["model"]>): number => records.reduce((n, r) => n + (r.model?.[key] ?? 0), 0);
+  const [local, remote, fallback, chat, cost] = [sum("local"), sum("remote"), sum("fallback"), sum("chat"), sum("cost")];
+  return [
+    local ? `${local} on this box with no model` : "",
+    remote ? `${remote} by ModelPilot${cost ? ` ($${cost.toFixed(4)} reported)` : " (no cost reported)"}` : "",
+    fallback ? `${fallback} on this box after ModelPilot gave nothing usable` : "",
+    chat ? `${chat} conversation turn${chat === 1 ? "" : "s"}` : "",
+  ].filter(Boolean).join(", ");
+}
+
+/**
+ * The same record as `hearth report` carries it: a few note lines of counts and times, and none of the words. A
+ * report is pasted into an issue; what a household said does not go with it.
+ */
+export function turnNotes(records: TurnRecord[]): string[] {
+  if (!records.length) return [];
+  const spoken = records.filter((r) => r.from === "spoken").length;
+  const steps = stepsSaid(records);
+  const planning = planningSaid(records);
+  const notes = [
+    `turn log: ${records.length} turn${records.length === 1 ? "" : "s"} recorded on this box, ${records[0]!.at.slice(0, 10)} to ${records[records.length - 1]!.at.slice(0, 10)} ` +
+      `(${spoken} spoken, ${records.length - spoken} typed)${steps ? `; steps: ${steps}` : ""}`,
+  ];
+  if (planning) notes.push(`turn log: planned ${planning}`);
+  const times: string[] = [];
+  for (const [key, label] of STAGES) {
+    const values = records.map((r) => r.ms[key]).filter((v): v is number => typeof v === "number");
+    if (values.length) times.push(`${label} median ${Math.round(percentile(values, 0.5)!)} ms, p95 ${Math.round(percentile(values, 0.95)!)} (n ${values.length})`);
+  }
+  if (times.length) notes.push(`turn log: ${times.join("; ")}`);
+  return notes;
+}
 
 /** `hearth turns`: how many, how they ended, and how long each stage took. */
 export function summarizeTurns(records: TurnRecord[]): string {
@@ -194,11 +258,12 @@ export function summarizeTurns(records: TurnRecord[]): string {
     `${records.length} turn${records.length === 1 ? "" : "s"} recorded, ${records[0]!.at.slice(0, 10)} to ${records[records.length - 1]!.at.slice(0, 10)}: ` +
       `${spoken} spoken, ${records.length - spoken} typed.`,
   ];
-  const outcomes: Record<string, number> = {};
-  for (const r of records) for (const [k, n] of Object.entries(r.outcomes ?? {})) outcomes[k] = (outcomes[k] ?? 0) + n;
-  const order = ["verified", "satisfied", "unverified", "unsupported", "failed", "denied", "skipped"];
-  const said = order.filter((k) => outcomes[k]).map((k) => `${outcomes[k]} ${k}`);
-  if (said.length) lines.push(`Steps: ${said.join(", ")}.`);
+  const said = stepsSaid(records);
+  if (said) lines.push(`Steps: ${said}.`);
+  const planning = planningSaid(records);
+  if (planning) lines.push(`Planned: ${planning}.`);
+  const changed = records.filter((r) => r.world?.changed && Object.keys(r.world.changed).length).length;
+  if (records.some((r) => r.world)) lines.push(`${changed} turn${changed === 1 ? "" : "s"} changed what the box knows about the room.`);
   const asked = records.filter((r) => r.asked).length;
   const fallback = records.filter((r) => r.speechFallback).length;
   const errors = records.filter((r) => r.error).length;
@@ -225,4 +290,49 @@ export function outcomesOf(steps: readonly string[]): Record<string, number> {
     if (status) out[status] = (out[status] ?? 0) + 1;
   }
   return out;
+}
+
+/** What `watchTurn` needs of an agent: its picture of the room and its count of who planned. */
+export interface TurnWatched {
+  world: { dump(): Record<string, { value: unknown }>; summarize(): string };
+  planning: { snapshot(): { deterministic: number; model: number; remote: number; localFallback: number; chatTurns: number; observedCost: number } };
+}
+
+/**
+ * Note the room and the planning counters as a turn begins; call the result when it ends for what changed.
+ *
+ * The state is the box's *belief* — what it read back or was told, with whatever staleness that has — not a fresh
+ * reading of the television taken for the record's sake: a record that sent the set six queries a turn would slow
+ * the thing it measures.
+ */
+export function watchTurn(agent: TurnWatched): () => Pick<TurnRecord, "world" | "model"> {
+  const before = valuesOf(agent.world.dump());
+  const known = agent.world.summarize().split("\n").filter(Boolean);
+  const counted = agent.planning.snapshot();
+  return () => {
+    const after = valuesOf(agent.world.dump());
+    const changed: Record<string, { from?: unknown; to?: unknown }> = {};
+    for (const path of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+      if (same(before[path], after[path])) continue;
+      changed[path] = { ...(path in before ? { from: before[path] } : {}), ...(path in after ? { to: after[path] } : {}) };
+    }
+    const now = agent.planning.snapshot();
+    const model: NonNullable<TurnRecord["model"]> = {};
+    const add = (key: keyof typeof model, n: number): void => { if (n > 0) model[key] = n; };
+    add("local", now.deterministic - counted.deterministic);
+    add("remote", now.remote - counted.remote + (now.model - counted.model));
+    add("fallback", now.localFallback - counted.localFallback);
+    add("chat", now.chatTurns - counted.chatTurns);
+    add("cost", Math.round((now.observedCost - counted.observedCost) * 1e6) / 1e6);
+    const world = { ...(known.length ? { before: known } : {}), ...(Object.keys(changed).length ? { changed } : {}) };
+    return { ...(Object.keys(world).length ? { world } : {}), ...(Object.keys(model).length ? { model } : {}) };
+  };
+}
+
+function valuesOf(dump: Record<string, { value: unknown }>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(dump).map(([path, fact]) => [path, fact.value]));
+}
+
+function same(a: unknown, b: unknown): boolean {
+  return Object.is(a, b) || (typeof a === "object" && typeof b === "object" && JSON.stringify(a) === JSON.stringify(b));
 }

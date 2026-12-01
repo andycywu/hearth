@@ -37,7 +37,7 @@ import { recognitionPrompt, resolveSpeechService, type SpeechService } from "./s
 import type { OpenAiTranscriberOptions, TranscriptResult } from "@hearthkit/adapter-linux";
 import { answerTurn, listenForever, outcomeShown, showOutcomes } from "./voice-loop.js";
 import { createQuestions } from "./spoken-confirm.js";
-import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turnLogDir, type TurnRecord } from "./turn-log.js";
+import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turnLogDir, watchTurn, type TurnRecord } from "./turn-log.js";
 import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
 import { configAsEnv, loadConfig } from "./config.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
@@ -153,7 +153,7 @@ async function main(): Promise<number> {
       })
     : undefined;
   // The last utterance's timings from the pipeline, and why the last reply fell to the other voice, for the record.
-  let lastTimings: { audioMs: number; recogniseMs: number } | undefined;
+  let lastTimings: { audioMs: number; recogniseMs: number; listenMs?: number } | undefined;
   let lastFallback: string | undefined;
   // The last transcript and what the service said about it — its confidence is what lets a spoken sentence change the room.
   let lastHeard: TranscriptResult | undefined;
@@ -259,7 +259,11 @@ async function main(): Promise<number> {
     return runReport(opts, platform, {
       out: (text) => { stdout.write(text); },
       err: (text) => { stderr.write(text); },
-    }, { tv });
+    }, {
+      tv,
+      // What this box has written down about its own turns, as counts and times — never the words (turn-log.ts).
+      ...(opts.platform === "linux" && !opts.noTurnLog ? { turns: () => readTurns(turnLogDir(settings)) } : {}),
+    });
   }
 
   // What is in the room, and what this box can reach past the television —
@@ -368,8 +372,13 @@ async function main(): Promise<number> {
     const record: TurnRecord = {
       at: new Date(began).toISOString(), session: session.id(), from: from?.spoken ? "spoken" : "typed",
       ...(from?.spoken && lastHeard?.confidence !== undefined ? { confidence: lastHeard.confidence } : {}),
-      ms: { ...(timings && Number.isFinite(timings.audioMs) ? { audio: timings.audioMs } : {}), ...(timings && Number.isFinite(timings.recogniseMs) ? { recognise: timings.recogniseMs } : {}) },
+      ms: {
+        ...(timings?.listenMs !== undefined ? { listen: timings.listenMs } : {}),
+        ...(timings && Number.isFinite(timings.audioMs) ? { audio: timings.audioMs } : {}), ...(timings && Number.isFinite(timings.recogniseMs) ? { recognise: timings.recogniseMs } : {}),
+      },
     };
+    // The room as the box believes it now, and who has planned so far: read again when the turn ends, for the record.
+    const watched = turnLog ? watchTurn(agent) : undefined;
     const turn = questions.begin(said, from?.spoken ? { text: said, confidence: lastHeard?.confidence } : undefined);
     const command = turn.command;
     spokenNow = turn.utterance;
@@ -461,6 +470,7 @@ async function main(): Promise<number> {
       if (session.language()) record.language = session.language()!;
       if (lastFallback) record.speechFallback = lastFallback;
       record.heard ??= command;
+      if (watched) Object.assign(record, watched());
       await turnLog?.write(record);
       spokenNow = undefined;
       questions.abandon();               // a turn that threw leaves no half-open question; a no-op otherwise
