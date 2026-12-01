@@ -51,6 +51,40 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A television that is not there, thirty-seven things it can do to a command, and the benchmark run on every
+  change (2026-12-01).** `apps/cli/src/sim-tv.ts` is a deterministic set behind the same `TvModule` contract a real
+  one implements, with faults a scenario switches on: an answer that comes late, a write that is acknowledged and
+  does nothing, a reading that is wrong once, a set that drops off and returns, a volume that stops at 60 or moves
+  in fives, a port with nothing on it, an application that never starts. `sim-scenarios.ts` is the library — each
+  scenario a sentence said to the whole stack and the outcome word every step must get — and all of it runs in
+  `pnpm test` in about three seconds. `sim-bench.ts` gives the ten commands of `bench/voice/commands.json` to the
+  same stack as their words, five times each, judged by the replay tool's own `judge`; the test pins the eight the
+  box closes by itself at five of five, each recovered after a turn with the set unreachable, so a change that loses
+  one is a red build. `pnpm bench:sim` prints the report and `bench/voice/sim-baseline.md` is the first one;
+  `tools/voice-replay.mjs --tv sim` plays recordings against the simulated set (not yet run: it needs recordings).
+
+  What it found on its first day, which is what it is for:
+  - **A command that was performed was being reported as failed.** A set that did what it was told and answered
+    after the limit — or dropped off between the write and the read — had the write retried and the step called
+    `failed`: "I couldn't set the volume to 20" about a volume that was 20. The executor now reads back once after
+    a tool that errored, before saying anything: a reading that agrees is `verified` (the record says the answer
+    was lost and it was read back afterwards), one that disagrees is `failed` with both values, and a set that
+    still cannot be read leaves the failure as it was. `packages/core/src/planner/executor.ts`.
+  - **The television's own power is out of reach.** `powerStandby` is in the HAL and no capability offers it, so
+    "turn off the tv" is answered "I can't do that on this TV" in a room where the module could do it. Pinned as a
+    limit, not fixed here.
+  - **A question about the set needs a model.** "What's the volume?" is conversation; with no ModelPilot the box
+    does not read the number out although it can read it. Two of the ten benchmark commands are this, which is why
+    the simulator's rate is 80 % and not 100 %. Opening an application is the same.
+  - **A port with no signal is invisible.** The switch is `verified` and the screen is black; nothing in the HAL
+    reads a signal.
+  - A set that moves in steps answers "The volume is now 45. It still isn't quite where you asked." to a request
+    for 43 — verified within tolerance and unmet exactly, both said. Left as it is and noted.
+
+  The simulator measures everything between a correct transcript and a verified reading. It does not measure
+  recognition, the room, or a real set's manners; those numbers still come from the Pi. Backlog HEA-P1-01 and the
+  simulator half of HEA-P1-04. 1543 tests.
+
 - **A turn's record now holds the room, the planner and the pause (2026-12-01).** The record kept since 2026-11-19
   said what was done and how long it took, but not the state it was done in. Each line now also carries what the
   box believed about the room when the turn began and the facts that were different when it ended

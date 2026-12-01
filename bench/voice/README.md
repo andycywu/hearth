@@ -29,3 +29,20 @@ noise and the television's own sound still need a person.
 An expectation is any of `volume` (`"up"`, `"down"` or a number, ±2 for the
 television's own scale), `mute`, `input`, `layout`, and `says` — words the answer
 must contain, where `{volume}`, `{input}`, … are filled from the reading before.
+
+## Without a television, a microphone or a model
+
+`pnpm bench:sim` gives the same ten commands, as their words, to the whole stack
+with a simulated television at the end (`apps/cli/src/sim-tv.ts`) — five times
+each, judged by the same rule. `sim-baseline.md` is its report. The same run is a
+test, so it happens on every change and a command that stops being verified is a
+failed build.
+
+It measures what lies between a correct transcript and a verified reading. It
+says nothing about recognition, the room or a real set; a good number here does
+not stand in for a run on the Pi. A command the box cannot close without
+ModelPilot counts as not verified, which is why the baseline is 80 %.
+
+`node tools/voice-replay.mjs --tv sim` replays the recordings against the
+simulated set instead of a real one: the real recogniser and wake word, no
+television.

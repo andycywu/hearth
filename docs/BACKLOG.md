@@ -175,7 +175,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P1-01 — Virtual television simulator
 
-- **Status:** PARTIAL. An in-memory adapter and a misbehaving CEC mock exist; no scenario library.
+- **Status:** DONE in the repo, 2026-12-01. `apps/cli/src/sim-tv.ts` (the set, with faults), `sim-scenarios.ts` (37 scenarios in ten families, each pinning an outcome by name, about 3 s in `pnpm test`), `tools/voice-replay.mjs --tv sim`. Six scenarios pin limits rather than successes: the set's own power has no capability, an application and a question about the set need a model, a port with no signal cannot be read. NOT DONE: the replay against the simulator has not been run (it needs recordings), and standby/no-signal stay limits until the HAL offers them.
 - **Priority:** P1.
 - **Scope:** a deterministic `SimulatedTv` behind the HAL with at least 20 scripted scenarios: power on/off/standby, HDMI 1–4 switching, app launch success and failure, volume up/down/absolute at the limits, mute toggles, no-signal on a port, delayed responses (200 ms, 2 s, past the timeout), a write that is acknowledged and does nothing, a read that lies once then tells the truth, a device that drops off the bus and returns. Each scenario names the expected outcome. The replay tool runs against it with no hardware. **Out of scope:** a physics or vision model of the room; a world model trained on the simulator.
 - **Dependencies:** HEA-P0-06 (the outcome vocabulary it asserts).
@@ -214,7 +214,7 @@ The fields are the same on every item: status · priority · scope / out of scop
 
 ### HEA-P1-04 — Device task benchmark
 
-- **Status:** PARTIAL. Ten commands and a replay tool exist; four runs with synthetic voices (2026-11-04: 4/10 on the on-box recogniser; 2026-11-12 through ModelPilot: 4/10, 7/10, then the four that had failed 4/4). No second speaker, no repetitions, no P95, nothing in CI.
+- **Status:** PARTIAL. Ten commands and a replay tool exist; four runs with synthetic voices (2026-11-04: 4/10 on the on-box recogniser; 2026-11-12 through ModelPilot: 4/10, 7/10, then the four that had failed 4/4). No second speaker, no P95 on the set. **2026-12-01:** the simulator half is in CI — the ten commands as their words, five repetitions, against the simulated set (`apps/cli/src/sim-bench.ts`, `bench/voice/sim-baseline.md`): 40 of 50 verified, the eight the box closes without a model at 5/5 and each recovered after an unreachable set; the two status questions need ModelPilot. A drop fails `pnpm test`. MISSING: the same on the set with two speakers, and cost per verified task.
 - **Priority:** P1.
 - **Scope:** the ten commands (power, three inputs, volume up/down/absolute, mute/unmute, status) recorded by at least two people in zh, en and mixed; five repetitions each per run; report verified success rate, P95 speech-end → action and speech-end → first sound, recovery rate after an injected failure, and cost per verified task from ModelPilot's metadata. Run against the simulator in CI and against the set by hand. **Out of scope:** comparing televisions (M2 and the matrix do that).
 - **Dependencies:** HEA-P0-02 (the recogniser being measured), HEA-P1-01, HEA-P1-03.

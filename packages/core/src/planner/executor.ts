@@ -134,6 +134,8 @@ export class PlanExecutor {
     // Set only when every route we tried said "this device cannot", so a plan
     // that ran out of *working* routes is still reported as a failure.
     let unsupported = false;
+    // The last capability whose tool errored after being called: its command may have reached the device all the same.
+    let lost: Capability | undefined;
 
     for (const action of routes) {
       const capability = this.opts.graph.get(action.capabilityId);
@@ -162,6 +164,7 @@ export class PlanExecutor {
         if (!result.ok) {
           lastDetail = result.detail;
           unsupported = false;   // it tried, so this is a bad moment, not absence
+          lost = capability;
           continue; // a bad moment, not a missing capability: retry
         }
 
@@ -194,11 +197,33 @@ export class PlanExecutor {
         }
         lastDetail = verdict.detail ?? "the device did not end up in the expected state";
         lastEvidence = evidence;
+        lost = undefined;
         // The command was sent and the device read back something else. Sending it again on the same route is a
         // second change to a television someone is watching, made without asking; the retry is for a tool that could
         // not be reached, not for a device that answered. Another route (a fallback provider) may still be tried, and
         // the person is asked whether to try again (report.ts).
         break;
+      }
+    }
+
+    // Every attempt errored — a timeout, a connection that dropped. That says the *answer* was lost; it does not say
+    // the command was. A set that takes a second too long to reply has usually done what it was told, and "I couldn't"
+    // about a volume that did change is a false statement in the other direction (found on the simulated television,
+    // 2026-12-01). So look once before saying it failed: a read-back that agrees is `verified`, one that disagrees is
+    // `failed` with what was read, and a device that still cannot be read leaves the failure as it was.
+    if (lost && !unsupported) {
+      const verdict = await this.verify(step, lost);
+      const evidence: Pick<StepOutcome, "expected" | "actual"> = {
+        ...(verdict.expected !== undefined ? { expected: verdict.expected } : {}),
+        ...(verdict.actual !== undefined ? { actual: verdict.actual } : {}),
+      };
+      if (verdict.status === "verified") {
+        this.opts.graph.confirm(lost.id, lost.provider);
+        return { step, status: "verified", attempts, provider: lost.provider, detail: `its answer was lost (${lastDetail}); read back afterwards`, ...evidence };
+      }
+      if (verdict.status === "failed") {
+        lastDetail = `${lastDetail}; ${verdict.detail ?? "the device did not end up in the expected state"}`;
+        lastEvidence = evidence;
       }
     }
 

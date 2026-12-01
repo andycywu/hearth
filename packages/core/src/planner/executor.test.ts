@@ -137,3 +137,43 @@ describe("wanted()", () => {
     expect(wanted({ path: "tv.volume" })).toBe("tv.volume known");
   });
 });
+
+describe("a command whose answer was lost", () => {
+  const losing = (rigged: ReturnType<typeof rig>): { sets: () => number } => {
+    let sets = 0;
+    rigged.tools.register({ spec: { name: "set_volume_lost", description: "", parameters: {} }, execute: async () => { sets++; return tvFail("failed", "the television did not answer setVolume within 6000 ms"); } });
+    rigged.graph.get("tv.audio.set_volume")!.tool = "set_volume_lost";
+    return { sets: () => sets };
+  };
+
+  it("is read back before it is called failed — and is `verified` when the device did what it was told", async () => {
+    // The set took the command and was slow to say so. "I couldn't" about a volume that changed is a false statement too.
+    const r = rig(async () => tvOk({ volume: 13, muted: false }));
+    losing(r);
+    const outcome = await new PlanExecutor(r).run(planOf(setVolume(13)));
+    expect(outcome.outcomes[0]).toMatchObject({
+      status: "verified", expected: "tv.volume = 13 ±8", actual: "13",
+      detail: "its answer was lost (the television did not answer setVolume within 6000 ms); read back afterwards",
+    });
+    expect(outcome.achieved).toBe(true);
+  });
+
+  it("is `failed` with what was read when the device did not do it", async () => {
+    const r = rig(async () => tvOk({ volume: 40, muted: false }));
+    const { sets } = losing(r);
+    const outcome = await new PlanExecutor(r).run(planOf(setVolume(13)));
+    expect(sets()).toBe(2);                              // the one retry a tool that errored is allowed
+    expect(outcome.outcomes[0]).toMatchObject({
+      status: "failed", expected: "tv.volume = 13 ±8", actual: "40",
+      detail: "the television did not answer setVolume within 6000 ms; read back tv.volume = 40, wanted tv.volume = 13 ±8",
+    });
+  });
+
+  it("stays `failed`, with the tool's own reason, when the device cannot be read either", async () => {
+    const r = rig(async () => tvFail("failed", "no route to the television"));
+    losing(r);
+    const outcome = await new PlanExecutor(r).run(planOf(setVolume(13)));
+    expect(outcome.outcomes[0]).toMatchObject({ status: "failed", detail: "the television did not answer setVolume within 6000 ms" });
+    expect(outcome.outcomes[0]!.actual).toBeUndefined();
+  });
+});

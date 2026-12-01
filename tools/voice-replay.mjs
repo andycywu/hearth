@@ -4,6 +4,7 @@
 //   node tools/voice-replay.mjs --tv-module <path>                         every clip in ~/hearth-voice/commands
 //   node tools/voice-replay.mjs bench/voice/commands.json --tv-module <path> --dir ~/hearth-voice/commands
 //   node tools/voice-replay.mjs --tv-module <path> --only zh-quieter
+//   node tools/voice-replay.mjs --tv sim                                   the recordings against the simulated television
 //
 // For each clip: read the television, start Hearth with the clip as its microphone (HEARTH_AUDIO_DEVICE=file:...), wait
 // for the turn to finish, read the television again, judge (apps/cli/src/voice-replay.ts), and put the television back
@@ -15,7 +16,7 @@
 // answer. It does not prove the air — distance, the room, the television's own sound. That still needs a person.
 import { spawn } from "node:child_process";
 import { readFile, stat } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { argv, env, exit, execPath } from "node:process";
@@ -24,7 +25,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const args = argv.slice(2);
 const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
 const home = (p) => p.replace(/^~(?=\/|$)/, homedir());
-const tvModulePath = flag("--tv-module") ?? env.HEARTH_TV_MODULE;
+// `--tv sim`: no television. The simulated set (apps/cli/src/sim-tv.ts) keeps its state in a file, so the Hearth this
+// starts and the readings taken here are of the same set. Recognition and the wake word are still the real ones.
+const sim = flag("--tv") === "sim";
+if (sim) env.HEARTH_SIM_TV_STATE = join(tmpdir(), `hearth-sim-tv-${process.pid}.json`);
+const tvModulePath = sim ? join(ROOT, "apps", "cli", "dist", "sim-tv.js") : flag("--tv-module") ?? env.HEARTH_TV_MODULE;
 const only = flag("--only")?.split(",");
 // A step that asks first (switching the input) is declined when nobody is there. `--yes` answers for the person, so
 // the bench can measure the switch itself; without it the clip reports the decline, which is the real behaviour today.
@@ -32,7 +37,7 @@ const approve = args.includes("--yes") ? (args.splice(args.indexOf("--yes"), 1),
 const dir = resolve(home(flag("--dir") ?? join(homedir(), "hearth-voice", "commands")));
 const cli = resolve(flag("--cli") ?? join(ROOT, "apps", "cli", "dist", "main.js"));
 const manifestPath = resolve(args[0] ?? join(ROOT, "bench", "voice", "commands.json"));
-if (!tvModulePath) { console.error("voice-replay: give --tv-module <path> (or HEARTH_TV_MODULE): the television is read through it"); exit(2); }
+if (!tvModulePath) { console.error("voice-replay: give --tv-module <path> (or HEARTH_TV_MODULE), or --tv sim: the television is read through it"); exit(2); }
 
 const { loadTvModule } = await import(pathToFileURL(join(ROOT, "apps", "cli", "dist", "tv-module.js")).href);
 const { judge, readTvState, restoreTvState } = await import(pathToFileURL(join(ROOT, "apps", "cli", "dist", "voice-replay.js")).href);
