@@ -574,3 +574,62 @@ describe("a recogniser reciting its prompt", () => {
     expect(seen).toEqual([]);
   });
 });
+
+describe("told to stop talking", () => {
+  /** A player that plays until it is cut: it resolves only when its signal fires, as a killed process does. */
+  function untilCut() {
+    const calls: string[] = [];
+    const run: Runner = (cmd, args, signal) => new Promise((resolve) => {
+      calls.push([cmd, ...args].join(" "));
+      signal?.addEventListener("abort", () => { resolve({ code: 127, stdout: "", stderr: "The operation was aborted" }); });
+    });
+    return { run, calls };
+  }
+
+  it("cuts the service's audio where it is, and neither tries another player nor lets espeak-ng take the sentence over", async () => {
+    const { run, calls } = untilCut();
+    const fallbacks: string[] = [];
+    const voice = createLinuxVoicePipeline({
+      run, readCapture, synthesize: async () => wav(), speechPath: "/tmp/t.wav", writeSpeech: async () => {},
+      onSpeechFallback: (why) => { fallbacks.push(why); },
+    });
+    const speaking = voice.speak("The volume is now 20, and here is a long explanation nobody asked for.");
+    await vi.waitFor(() => { expect(calls).toEqual(["pw-play /tmp/t.wav"]); });
+    await voice.stopSpeaking!();
+    await expect(speaking).resolves.toBeUndefined();      // being told to be quiet is not an error
+    expect(calls).toEqual(["pw-play /tmp/t.wav"]);
+    expect(fallbacks).toEqual([]);
+  });
+
+  it("cuts espeak-ng the same way, without calling that a failure to speak", async () => {
+    const { run, calls } = untilCut();
+    const voice = createLinuxVoicePipeline({ run, readCapture });
+    const speaking = voice.speak("a long sentence");
+    await vi.waitFor(() => { expect(calls).toHaveLength(1); });
+    await voice.stopSpeaking!();
+    await expect(speaking).resolves.toBeUndefined();
+  });
+
+  it("plays nothing, and does not wait for the service, when the stop arrives while the voice is still being made", async () => {
+    const run = fakeRunner(ok);
+    let made!: (audio: Uint8Array) => void;
+    const voice = createLinuxVoicePipeline({
+      run, readCapture, synthesize: () => new Promise<Uint8Array>((resolve) => { made = resolve; }),
+      speechPath: "/tmp/t.wav", writeSpeech: async () => {},
+    });
+    const speaking = voice.speak("音量已調到 20。");
+    await voice.stopSpeaking!();
+    await speaking;                                       // not held up by a service that has not answered yet
+    made(wav());
+    await Promise.resolve();
+    expect(run.calls).toEqual([]);
+  });
+
+  it("is nothing when nothing is being said, and the next sentence is spoken as usual", async () => {
+    const run = fakeRunner(ok);
+    const voice = createLinuxVoicePipeline({ run, readCapture });
+    await voice.stopSpeaking!();
+    await voice.speak("hello");
+    expect(run.calls).toEqual(["espeak-ng -- hello"]);
+  });
+});

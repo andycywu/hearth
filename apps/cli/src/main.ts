@@ -347,6 +347,8 @@ async function main(): Promise<number> {
   // the process dying between a command and its read-back. A second one does not wait.
   let stopping = false;
   let turnAbort: AbortController | undefined;
+  // What silences the reply being spoken, if one is: the sentences still queued, and the one in the speaker.
+  let hush: (() => void) | undefined;
   let release: () => void = () => {};
   const stopped = new Promise<void>((resolve) => { release = resolve; });
   const onStop = (): void => {
@@ -354,6 +356,8 @@ async function main(): Promise<number> {
     stopping = true;
     if (turnAbort && !opts.quiet && !opts.json) stderr.write("hearth: stopping — the step in flight is finished and read back, and nothing further is sent\n");
     turnAbort?.abort();
+    // Stop talking at once. Someone who has just told the box to stop is not made to hear the rest of the sentence.
+    hush?.();
     release();
   };
   process.on("SIGINT", onStop);
@@ -416,6 +420,7 @@ async function main(): Promise<number> {
           })
         : undefined;
       const off = live ? agent.events.on("token", ({ delta }) => live.onDelta(delta)) : undefined;
+      hush = () => { live?.cancel(); void Promise.resolve(voice?.stopSpeaking?.()).catch(() => {}); };
       let output: string;
       try {
         const result = fixed !== undefined
@@ -467,6 +472,7 @@ async function main(): Promise<number> {
     } finally {
       record.ms.turn = Date.now() - began;
       turnAbort = undefined;
+      hush = undefined;
       if (session.language()) record.language = session.language()!;
       if (lastFallback) record.speechFallback = lastFallback;
       record.heard ??= command;
@@ -519,8 +525,10 @@ async function main(): Promise<number> {
   }
   // A service has no terminal: stdin is /dev/null and ends at once. --serve says "stay".
   if (spoken && opts.serve && !opts.commands.length && !stopping) await stopped;
-  // A one-shot command ends before the shadow call it started behind the answer; let it be logged.
-  await modelPilot?.wiring.settled().catch(() => {});
+  // A one-shot command ends before the shadow call it started behind the answer; let it be logged. Not after a
+  // stop: that call is a comparison nobody is waiting for, and on the Pi it held the exit for five seconds after
+  // the turn itself had ended in fourteen milliseconds (2026-12-01). The line it would have logged is the cost.
+  if (!stopping) await modelPilot?.wiring.settled().catch(() => {});
   await spoken?.stop();
   await local?.stop();            // waits for the model server to be shut down, or it outlives us
   await ring?.off();

@@ -51,6 +51,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Told to stop, the box stops talking — and stops (2026-12-01).** A stop that arrived while the reply was being
+  spoken used to wait for the sentence: 5.6 s on the Pi between the signal and the exit. The owner: make it be
+  quiet at once. `VoicePipeline` gains an optional `stopSpeaking()`; the Linux voice keeps a handle on the sentence
+  in the speaker and kills the player where it is, does not wait for a voice the service is still making, and does
+  not let espeak-ng take over a sentence nobody wants — being told to be quiet is not a failure to speak. The CLI's
+  stop calls it and drops the sentences still queued from a streamed reply.
+  Measured on the Pi, which is how the second half was found: with the speech cut the turn ended 14 ms after the
+  signal and the process still took 5.3 s to exit. It was waiting for ModelPilot's *shadow* plan — a comparison
+  made behind the answer, which a one-shot command waits for so it can be logged. After a stop it is no longer
+  waited for; that log line is what is given up. Signal to exit on the same clip: **264 ms**, the step verified
+  and read back first as before. The sink was muted for these runs, so the cut was seen in the timings and not
+  heard by anyone. 1570 tests.
+
 - **The Pi and the real set, the same afternoon: three things the simulator could not have found (2026-12-01).**
   The day's work was run on the Pi against the television; the note at the end of
   `docs/platform/reports/pi3b-titanos-mt9620.md` has the readings. Three of them changed code.

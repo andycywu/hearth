@@ -209,6 +209,8 @@ export function createLinuxVoicePipeline(opts: LinuxVoiceOptions = {}): VoicePip
    */
   let attempt = 0;
   let listening = false;
+  /** The sentence being spoken, if one is: aborted by `stopSpeaking`. */
+  let speaking: AbortController | undefined;
 
   const endAttempt = (): void => {
     listening = false;
@@ -303,9 +305,31 @@ export function createLinuxVoicePipeline(opts: LinuxVoiceOptions = {}): VoicePip
     speak: async (text) => {
       const trimmed = text.trim();
       if (!trimmed) return;
+      // One sentence at a time is spoken; this is the handle that cuts it (`stopSpeaking`).
+      const quiet = new AbortController();
+      speaking = quiet;
+      try {
+        await say(trimmed, quiet.signal);
+      } finally {
+        if (speaking === quiet) speaking = undefined;
+      }
+    },
+
+    // Told to stop: the player is killed where it is. Finishing the sentence first is five seconds of a box talking
+    // over someone who has just told it to be quiet (seen on the Pi, 2026-12-01).
+    stopSpeaking: async () => { speaking?.abort(); },
+  };
+
+  /** Speak one sentence, by the service if there is one and by espeak-ng otherwise. Returns quietly once `quiet` fires. */
+  async function say(trimmed: string, quiet: AbortSignal): Promise<void> {
       if (opts.synthesize) {
         try {
-          const audio = await opts.synthesize(trimmed);
+          // Raced against the stop: a voice still being made by a service is not waited for once nobody wants it.
+          const audio = await Promise.race([
+            opts.synthesize(trimmed),
+            new Promise<undefined>((resolve) => { quiet.addEventListener("abort", () => resolve(undefined), { once: true }); }),
+          ]);
+          if (quiet.aborted || !audio) return;   // told to be quiet while the voice was being made: play nothing
           const path = opts.speechPath ?? `/tmp/hearth-speech-${process.pid}.wav`;
           await (opts.writeSpeech ?? writeSpeechFile)(path, audio);
           // PipeWire's own player first: on the Pi 3B `aplay` to ALSA's default device is "No such device" — the
@@ -313,24 +337,24 @@ export function createLinuxVoicePipeline(opts: LinuxVoiceOptions = {}): VoicePip
           // for a box without PipeWire.
           const problems: string[] = [];
           for (const [cmd, args] of [["pw-play", [path]], ["aplay", ["-q", path]]] as const) {
-            const played = await run(cmd, [...args]);
-            if (played.code === 0) return;
+            const played = await run(cmd, [...args], quiet);
+            if (played.code === 0 || quiet.aborted) return;   // a player that was cut is not a player that failed
             problems.push(`${cmd}: ${played.stderr.trim().split("\n").pop() || `exit ${played.code}`}`);
           }
           throw new Error(`could not play it (${problems.join("; ")})`);
         } catch (err) {
+          if (quiet.aborted) return;             // and the other voice does not take over a sentence nobody wants
           opts.onSpeechFallback?.(err instanceof Error ? err.message : String(err));
         }
       }
       const args = espeakArgs({ voice: opts.voiceName, speed: opts.speed, pitch: opts.pitch }, trimmed);
-      const said = await run("espeak-ng", args);
-      if (said.code !== 0) {
+      const said = await run("espeak-ng", args, quiet);
+      if (said.code !== 0 && !quiet.aborted) {
         throw new TvUnsupportedError(
           `espeak-ng could not speak: ${said.stderr.trim() || `exit ${said.code}`}`,
         );
       }
-    },
-  };
+  }
 }
 
 /**

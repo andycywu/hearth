@@ -15,18 +15,19 @@ export interface RunResult {
   stderr: string;
 }
 
-export type Runner = (cmd: string, args: string[]) => Promise<RunResult>;
+/** `signal` ends the command early — a player told to be quiet. A runner that cannot be interrupted may ignore it. */
+export type Runner = (cmd: string, args: string[], signal?: AbortSignal) => Promise<RunResult>;
 
 /** Longer than any of these tools should ever take, short enough not to hang a turn. */
 const TIMEOUT_MS = 5_000;
 
 export function systemRunner(timeoutMs = TIMEOUT_MS): Runner {
-  return (cmd, args) =>
+  return (cmd, args, signal) =>
     new Promise<RunResult>((resolve) => {
       // execFile, not exec: no shell, so an app name or a path with a space in
       // it can't turn into shell syntax. Arguments here come from tool calls,
       // which come from a model.
-      execFile(cmd, args, { timeout: timeoutMs, encoding: "utf8" }, (err, stdout, stderr) => {
+      execFile(cmd, args, { timeout: timeoutMs, encoding: "utf8", ...(signal ? { signal } : {}) }, (err, stdout, stderr) => {
         // A non-zero exit is an ordinary answer to "is this tool here", not an
         // exception — detection asks that question repeatedly.
         const code = err && typeof (err as { code?: unknown }).code === "number"

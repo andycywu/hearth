@@ -155,6 +155,12 @@ export interface VoicePipeline {
   onListeningEnd?(cb: () => void): () => void;
   speak(text: string): Promise<void>;
   /**
+   * Stop talking, now: cut what is being spoken and say nothing more of it. The `speak` that was cut resolves; it is
+   * not an error to be told to be quiet. Optional — an adapter whose speech cannot be interrupted omits it, and the
+   * caller waits for the sentence as before.
+   */
+  stopSpeaking?(): Promise<void>;
+  /**
    * Optional hands-free wake word. Listens continuously for `phrase`; when heard,
    * `onWake` fires (the adapter stops wake listening so a command can be
    * captured). Adapters without wake support omit these.

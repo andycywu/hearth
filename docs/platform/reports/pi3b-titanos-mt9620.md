@@ -269,3 +269,8 @@ Living Room
   English synthetic clips were not caught by the keyword spotter, fed to it directly as well; the Chinese ones
   were. Volume and mute were put back. `get_throttled`: `0x0` at boot, `0x50005` after the first run under load,
   `0x50000` from then on. Not a person's voice in any of it.
+- **2026-12-01, later the same day (at the commit that cuts speech on a stop).** The "volume 20" clip again, a
+  SIGINT 0.2 s after it was heard, log lines timestamped. Before: speech cut, turn over 14 ms after the signal,
+  exit 5.3 s later when ModelPilot's shadow plan came back. After: `= tv.audio.set_volume(level=20) — verified ·
+  read 20` at +0.19 s from the transcript, signal at +0.33 s, `turn took 315 ms`, exit **264 ms** after the
+  signal. Sink muted; nobody heard the cut. `get_throttled` `0x50000`. Volume put back to 27.
