@@ -8,6 +8,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **A launch waits for the application to arrive before it is read back (2026-12-01).** The first time "open
+  YouTube" ran against a real television, the set took the launch at once and the application was on the screen —
+  seen by the owner — and the record said `unverified`: the read-back was made straight away and the set did not
+  yet name the application as in front. Measured on that set, the launch was accepted in 19 ms and the foreground
+  read turned 450 ms later. It is the same lesson as CEC standby the same day: a command that is accepted is not a
+  state that has been reached, and a read made too early reports the past. `patientLaunches` (`app-launch.ts`)
+  polls the set's foreground after a launch until it names that application or four seconds have passed, then
+  returns either way; it decides nothing, the read-back still does. From the HDMI input, typed on the Pi, in
+  English and Chinese: `tv.app.launch(appId=YouTube) — verified · wanted tv.foregroundApp = YouTube · read YouTube`,
+  "Opened YouTube." / 「已打開 YouTube。」. One application on one set, with the application already warm; a cold
+  start may take longer than the wait, and would then be `unverified`, not wrong. A set that can never say which
+  application is in front now costs four seconds per launch. How the set is asked is in its private module and
+  not here. Seen and not fixed: a name the set does not have still goes to the model, which searched for the
+  nearest name and launched that through `launch_app` with no outcome word. 1591 tests.
+
 - **The keyword spotter is the default wherever it can start (2026-11-30).** It had been the Pi's setting since
   2026-11-10 and the code's default had stayed `transcript`, which on a box with a hosted recogniser means every
   sound the voice detector keeps — the television, the next room — is uploaded to be searched for one word. Now,

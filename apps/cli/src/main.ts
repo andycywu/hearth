@@ -21,7 +21,7 @@ import { parseArgs, HELP, type CliOptions } from "./args.js";
 import { readLines } from "./terminal.js";
 import { assembleRoom } from "./room.js";
 import { runReport } from "./report.js";
-import { verifyAppLaunches } from "./app-launch.js";
+import { patientLaunches, verifyAppLaunches } from "./app-launch.js";
 import { runSetup } from "./setup.js";
 import { runStt } from "./stt.js";
 import { createLocalListener, type LocalListener, type Recogniser } from "./local-listener.js";
@@ -248,6 +248,7 @@ async function main(): Promise<number> {
     stderr.write(`hearth: ${tv?.name ?? "the television"}: ${err instanceof Error ? err.message : String(err)}\n`);
     return 2;
   }
+  platform = patientLaunches(platform);   // an application takes a moment to come to the front; the read-back waits for it
   if (tv && !opts.quiet && !opts.json) stderr.write(`hearth: driving ${tv.name ?? opts.tvModule}\n`);
 
   // `hearth report`: the same platform and the same room, a different question.

@@ -98,6 +98,37 @@ export function foregroundReadBack(platform: PlatformProvider): { capabilities: 
   };
 }
 
+/** How long a launch waits for the application to come to the front before the read-back is left to decide. */
+export const APP_SETTLE_MS = 4_000;
+
+/**
+ * A launch that waits for the application to arrive. On the first real set (2026-12-01) the launch was accepted in
+ * 19 ms and the set said the application was in front 450 ms later; the read-back, made at once, read "nothing" and
+ * the step was `unverified` for an application that was on the screen. So after the set takes the launch, its
+ * foreground is polled until it names that application or `settleMs` have passed — and then this returns either
+ * way. It decides nothing: the read-back that follows still says `verified`, `failed` or `unverified`. A set that
+ * can never say which application is in front costs the whole wait.
+ */
+export function patientLaunches(
+  platform: PlatformProvider,
+  opts: { settleMs?: number; everyMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): PlatformProvider {
+  const settleMs = opts.settleMs ?? APP_SETTLE_MS;
+  const everyMs = opts.everyMs ?? 250;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const apps = platform.apps;
+  const launchApp: AppControl["launchApp"] = async (appId, ...rest) => {
+    await apps.launchApp(appId, ...rest);
+    for (let waited = 0; waited < settleMs; waited += everyMs) {
+      let front: AppEntry | null | undefined;
+      try { front = await apps.getForegroundApp(); } catch { return; }
+      if (front?.id === appId) return;
+      await sleep(everyMs);
+    }
+  };
+  return { ...platform, apps: { ...apps, launchApp } };
+}
+
 /** Make `tv.app.launch` verify against the reader, where both are in the graph. Core says `none`: it cannot assume the reader. */
 export function verifyAppLaunches(graph: CapabilityGraph): void {
   const launch = graph.get("tv.app.launch");

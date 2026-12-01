@@ -274,3 +274,11 @@ Living Room
   exit 5.3 s later when ModelPilot's shadow plan came back. After: `= tv.audio.set_volume(level=20) — verified ·
   read 20` at +0.19 s from the transcript, signal at +0.33 s, `turn took 315 ms`, exit **264 ms** after the
   signal. Sink muted; nobody heard the cut. `get_throttled` `0x50000`. Volume put back to 27.
+
+**2026-12-01, later — the first application opened and read back.** With the set's own module supplying its
+applications, "open youtube" typed on the Pi from the HDMI input: the first run was `unverified` although the owner
+saw YouTube on the screen — the read-back came before the set named it as in front (accepted in 19 ms, in front
+450 ms later). With a wait for the application to arrive: `tv.app.launch(appId=YouTube) — verified · wanted
+tv.foregroundApp = YouTube · read YouTube`, in English and in Chinese, each time starting from HDMI 4 (itself
+`verified`). YouTube only; typed, not spoken; the Pi reported past under-voltage (`0x50000`), so no timing from
+the Pi is quoted. How the set is asked is withheld.

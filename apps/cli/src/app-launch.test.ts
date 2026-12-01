@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWebAdapter } from "@hearthkit/adapter-web";
-import { appAsked, findApp } from "./app-launch.js";
+import { appAsked, findApp, patientLaunches } from "./app-launch.js";
 import { sayTo, simRoom } from "./sim-scenarios.js";
 import { createSimTv, SIM_APPS } from "./sim-tv.js";
 import { withTv } from "./tv-module.js";
@@ -118,5 +118,53 @@ describe("a television module's applications", () => {
     const base = createWebAdapter();
     await base.init();
     expect(withTv(base, { system: {} }).apps).toBe(base.apps);
+  });
+});
+
+describe("a launch waits for the application to come to the front", () => {
+  // The first real set, 2026-12-01: launch accepted in 19 ms, in front 450 ms later, read at once as nothing.
+  const set = async (frontAfterReads: number | undefined) => {
+    const base = createWebAdapter();
+    await base.init();
+    const calls: string[] = [];
+    let reads = 0;
+    const slept: number[] = [];
+    const platform = patientLaunches({
+      ...base,
+      apps: {
+        ...base.apps,
+        launchApp: async (id: string) => { calls.push(`launch ${id}`); },
+        getForegroundApp: async () => {
+          calls.push("read");
+          if (frontAfterReads === -1) throw new Error("no route");
+          return frontAfterReads !== undefined && ++reads > frontAfterReads ? { id: "yt", name: "YouTube" } : null;
+        },
+      },
+    }, { settleMs: 1000, everyMs: 250, sleep: async (ms) => { slept.push(ms); } });
+    return { platform, calls, slept };
+  };
+
+  it("returns as soon as the set names it", async () => {
+    const { platform, calls, slept } = await set(2);
+    await platform.apps.launchApp("yt");
+    expect(calls).toEqual(["launch yt", "read", "read", "read"]);
+    expect(slept).toEqual([250, 250]);
+  });
+
+  it("gives up after the wait and returns all the same — the read-back decides, not this", async () => {
+    const { platform, calls, slept } = await set(undefined);
+    await expect(platform.apps.launchApp("yt")).resolves.toBeUndefined();
+    expect(calls.filter((c) => c === "read")).toHaveLength(4);
+    expect(slept).toEqual([250, 250, 250, 250]);
+  });
+
+  it("does not wait on a set whose foreground cannot be asked, and a refused launch is still a refusal", async () => {
+    const { platform, slept } = await set(-1);
+    await platform.apps.launchApp("yt");
+    expect(slept).toEqual([]);
+    const base = createWebAdapter();
+    await base.init();
+    const refusing = patientLaunches({ ...base, apps: { ...base.apps, launchApp: async () => { throw new Error("refused"); } } });
+    await expect(refusing.apps.launchApp("yt")).rejects.toThrow("refused");
   });
 });
