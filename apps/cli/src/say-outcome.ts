@@ -15,6 +15,7 @@
  * "Done: x.y(z=1)." is ugly and true.
  */
 import { offersRetry, summarizeOutcome, type PlanOutcome, type StepOutcome } from "@hearthkit/core";
+import { appName } from "./app-launch.js";
 
 export type ReplyLanguage = "en" | "zh";
 
@@ -74,10 +75,13 @@ function phrase(o: StepOutcome, zh: boolean): Phrase | undefined {
         ? { done: `畫面已切換為${layout.zh}。`, action: `把畫面切換為${layout.zh}`, already: `畫面已經是${layout.zh}了。` }
         : { done: `The picture is now ${layout.en}.`, action: `change the picture to ${layout.en}`, already: `The picture is already ${layout.en}.` };
     }
-    case "tv.app.launch":
+    case "tv.app.launch": {
+      // By the name the set gave it, when this run has heard one: an id is not something a person asked for.
+      const app = appName(String(args.appId));
       return zh
-        ? { done: `已打開 ${String(args.appId)}。`, action: `打開 ${String(args.appId)}` }
-        : { done: `Opened ${String(args.appId)}.`, action: `open ${String(args.appId)}` };
+        ? { done: `已打開 ${app}。`, action: `打開 ${app}`, already: `${app} 已經開著了。` }
+        : { done: `Opened ${app}.`, action: `open ${app}`, already: `${app} is already open.` };
+    }
     case "tv.nav.press_key":
       return zh
         ? { done: `已按下 ${String(args.key)}。`, action: `按下 ${String(args.key)}` }

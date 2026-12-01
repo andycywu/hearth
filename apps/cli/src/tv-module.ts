@@ -16,7 +16,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   hasCapability,
-  type DisplayControl, type Navigation, type PlatformProvider, type SystemControl,
+  type AppControl, type DisplayControl, type Navigation, type PlatformProvider, type SystemControl,
 } from "@hearthkit/platform-api";
 
 export interface TvModule {
@@ -25,6 +25,13 @@ export interface TvModule {
   system?: Partial<SystemControl>;
   navigation?: Navigation;
   display?: DisplayControl;
+  /**
+   * The television's applications: what is installed, launching one, and which is in front. Whatever the module
+   * leaves out stays the box's — and a box beside a television has none of its own, so without this "open Netflix"
+   * has nothing to open. `getForegroundApp` is what a launch is read back against; a module that cannot tell
+   * returns `null`, and the launch is then `unverified`, not assumed.
+   */
+  apps?: Partial<AppControl>;
   /** Connect. Called once, after the box's own adapter is up. A throw stops the start: a TV that cannot be reached is not one to pretend to drive. */
   init?(): Promise<void>;
   /** Each finished turn — what was asked and what was answered — for a module that shows Hearth on the television. */
@@ -102,6 +109,7 @@ export function withTv(base: PlatformProvider, tv: TvModule, opts: { timeoutMs?:
   const provider: PlatformProvider = {
     ...base,
     system,
+    ...(tv.apps ? { apps: { ...base.apps, ...boundedAll(tv.apps, timeoutMs) } as AppControl } : {}),
     navigation: tv.navigation ? boundedAll(tv.navigation, timeoutMs) : base.navigation,
     ...(display ? { display } : {}),
     has: (cap) => hasCapability(provider, cap),

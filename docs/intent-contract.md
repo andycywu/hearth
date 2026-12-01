@@ -79,7 +79,7 @@ not press keys to approximate it.
 |---|---|---|---|---|---|
 | `tv.app.list` | `list_apps` | Lists the launchable applications | none | low | a read; nothing to verify |
 | `tv.app.search` | `search_app_by_name` | Resolves a spoken name to an application id | `query`: string, matched case-insensitively against the installed list only | low | a read; nothing to verify |
-| `tv.app.launch` | `launch_app` | Launches one application; **asks first** | `appId`: string; must come from `tv.app.search` / `tv.app.list` — an id that is not installed is a `failed` launch, not a guess | medium | nothing on every target (no foreground-app read in the HAL); always `unverified` unless a device module reads it |
+| `tv.app.launch` | `launch_app` | Launches one application; **asks first** | `appId`: string; must come from `tv.app.search` / `tv.app.list` — an id that is not installed is a `failed` launch, not a guess | medium | on the television hosts, nothing: always `unverified`. From the CLI (2026-12-01), read back through `tv.app.get_foreground` / `get_foreground_app`: `verified` when the set says that application is in front, `failed` with the one that is, `unverified` when the set cannot say |
 
 ### Display (only where the host has a `display` slot — a television build, not the Pi)
 
@@ -123,11 +123,14 @@ by a read-back of it rather than by their own optimistic write.
 
 Read-only questions the model may answer with, and one control of Hearth's own
 light. None of them is a capability: there is no device state to plan towards,
-and none of them touches the television.
+and none of them changes the television — except the two rows that say so: the foreground
+read used to verify a launch, and the module's standby, which the CLI adds beside the capabilities above.
 
 | Tool | What it does | Arguments | Risk |
 |---|---|---|---|
 | `get_host_status` | Reads the Pi's temperature, memory, load, uptime, under-voltage flags | none | read-only |
+| `get_foreground_app` | Reads which application is in front on the television, for the read-back of a launch (`tv.app.get_foreground`, CLI only); a set that cannot say answers nothing | none | read-only |
+| `tv_module_power_off` | The television module's standby as `tv.power.off`, offered only where CEC does not already offer it; **asks first**; nothing reads a set's power through a module, so `unverified` | none | medium |
 | `get_led_brightness` | Reads the status ring's brightness | none | read-only |
 | `set_led_brightness` | Sets the status ring's brightness | `percent`: number, 0–100 | changes a light on the Pi, nothing on the set |
 

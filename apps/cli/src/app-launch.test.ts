@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { createWebAdapter } from "@hearthkit/adapter-web";
+import { appAsked, findApp } from "./app-launch.js";
+import { sayTo, simRoom } from "./sim-scenarios.js";
+import { createSimTv, SIM_APPS } from "./sim-tv.js";
+import { withTv } from "./tv-module.js";
+
+const apps = (list = SIM_APPS) => ({
+  findAppsByName: async (q: string) => list.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())),
+});
+
+describe("which sentences ask for an application", () => {
+  it("takes `open <name>` when that is the whole sentence, in English and Chinese", () => {
+    expect(appAsked("Open Netflix")).toBe("netflix");
+    expect(appAsked("please launch the YouTube app")).toBe("youtube");
+    expect(appAsked("start up netflix, please")).toBe("netflix");
+    expect(appAsked("打開 Netflix")).toBe("netflix");
+    expect(appAsked("幫我開啟 YouTube 應用程式")).toBe("youtube");
+    expect(appAsked("启动 netflix")).toBe("netflix");
+  });
+
+  it("takes it with what is left of the wake word in front", () => {
+    expect(appAsked("小爐打開 Netflix")).toBe("netflix");
+    expect(appAsked("Hearth, open YouTube.")).toBe("youtube");
+  });
+
+  it("is not every sentence with the word in it", () => {
+    for (const said of ["netflix", "can you open netflix and play something funny", "what does open source mean", "volume up", "open", "打開", "我想看 netflix"]) {
+      expect(appAsked(said), said).toBeUndefined();
+    }
+  });
+});
+
+describe("which application a name means", () => {
+  it("is the one whose name is exactly that, or the only one that contains it", async () => {
+    expect((await findApp(apps(), "netflix"))?.id).toBe("com.netflix.ninja");
+    expect((await findApp(apps(), "you"))?.id).toBe("com.youtube.tv");
+    const two = [{ id: "a", name: "YouTube" }, { id: "b", name: "YouTube Kids" }];
+    expect((await findApp(apps(two), "youtube"))?.id).toBe("a");
+  });
+
+  it("is nobody when there is none, when several contain it and none is exactly it, or when the set cannot be asked", async () => {
+    expect(await findApp(apps(), "disney")).toBeUndefined();
+    expect(await findApp(apps(), "flix")).toBeUndefined();                 // Netflix and Brokenflix
+    expect(await findApp({ findAppsByName: async () => { throw new Error("no route"); } }, "netflix")).toBeUndefined();
+  });
+});
+
+describe("open an application, against the simulated set", () => {
+  it("launches it, reads which application is in front, and says so by name", async () => {
+    const { agent, sim } = await simRoom();
+    const run = await sayTo(agent, sim, "open netflix");
+    expect(run.sent).toEqual(["launchApp(com.netflix.ninja)", "getForegroundApp"]);
+    expect(run.record).toEqual(["tv.app.launch(appId=com.netflix.ninja) — verified · wanted tv.foregroundApp = com.netflix.ninja · read com.netflix.ninja"]);
+    expect(run.reply).toBe("Opened Netflix.");
+  });
+
+  it("does not call a launch done because the set accepted it: nothing in front is `unverified`, something else in front is `failed`", async () => {
+    const { agent, sim } = await simRoom();
+    sim.arm({ launchFails: ["tv.broken.app"] });
+    const nothing = await sayTo(agent, sim, "open brokenflix");
+    expect(nothing.statuses).toEqual(["unverified"]);
+    expect(nothing.reply).toBe("I sent the command to open Brokenflix, but nothing here can confirm it.");
+
+    sim.arm({});
+    await sayTo(agent, sim, "open netflix");
+    sim.arm({ launchFails: ["tv.broken.app"] });
+    const other = await sayTo(agent, sim, "open brokenflix");
+    expect(other.statuses).toEqual(["failed"]);
+    expect(other.reply).toMatch(/^I couldn't open Brokenflix: read back tv\.foregroundApp = com\.netflix\.ninja, wanted tv\.foregroundApp = tv\.broken\.app\. Shall I try again\?$/);
+  });
+
+  it("sends nothing for a name the set does not have, or one that could be two applications", async () => {
+    const { agent, sim } = await simRoom();
+    for (const said of ["open disney", "open flix"]) {
+      const run = await sayTo(agent, sim, said);
+      expect(run.sent.filter((c) => c.startsWith("launchApp")), said).toEqual([]);
+      expect(run.statuses, said).toEqual([]);
+    }
+  });
+
+  it("leaves 「打開電視」 to the power skill: it names no application", async () => {
+    const { agent, sim } = await simRoom();
+    const run = await sayTo(agent, sim, "打開電視");
+    expect(run.sent.filter((c) => c.startsWith("launchApp"))).toEqual([]);
+    expect(run.reply).not.toMatch(/已打開/);
+  });
+
+  it("asks in Chinese, answers in Chinese", async () => {
+    const { agent, sim } = await simRoom();
+    expect((await sayTo(agent, sim, "打開 YouTube")).reply).toBe("已打開 YouTube。");
+    // Asked again: the goal is already met as far as the box knows, and nothing is sent.
+    const again = await sayTo(agent, sim, "打開 YouTube");
+    expect(again.reply).toBe("已經是您要的狀態了。");
+    expect(again.sent).toEqual([]);
+  });
+});
+
+describe("a television module's applications", () => {
+  it("take the box's place — a box beside a television has none of its own", async () => {
+    const base = createWebAdapter();
+    await base.init();
+    const sim = createSimTv();
+    const platform = withTv(base, sim.tv);
+    expect((await platform.apps.findAppsByName("netflix")).map((a) => a.id)).toEqual(["com.netflix.ninja"]);
+    await platform.apps.launchApp("com.youtube.tv");
+    expect((await platform.apps.getForegroundApp())?.name).toBe("YouTube");
+  });
+
+  it("are bounded like every other call into a module", async () => {
+    const base = createWebAdapter();
+    await base.init();
+    const sim = createSimTv({ faults: { delayMs: { launchApp: 200 } } });
+    await expect(withTv(base, sim.tv, { timeoutMs: 40 }).apps.launchApp("com.netflix.ninja")).rejects.toThrow("the television did not answer launchApp within 40 ms");
+  });
+
+  it("a module without them leaves the box's as they were", async () => {
+    const base = createWebAdapter();
+    await base.init();
+    expect(withTv(base, { system: {} }).apps).toBe(base.apps);
+  });
+});

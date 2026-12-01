@@ -36,9 +36,14 @@ export function statusAsked(text: string): StatusAsked | undefined {
   // often hears the tail of the word again: 「小爐小爐，現在音量多少」 arrived as 「小爐現在音量多少?」 on the Pi
   // (2026-12-01) and, being no longer the whole question, went to the model. The built-in words are taken off here;
   // a household with another wake word gets the old behaviour, which is slower and not wrong.
-  const bare = said.replace(/^(?:(?:hey |ok |okay )?(?:hearth|heart|小爐|小炉|小盧|小卢|小路)\s*)+/u, "").trim();
+  const bare = withoutWakeResidue(said);
   const packed = /[一-鿿]/.test(bare) ? bare.replace(/\s+/g, "") : bare;
   return QUESTIONS.find(([, pattern]) => pattern.test(packed))?.[0];
+}
+
+/** A lower-cased sentence with what is left of the built-in wake words taken off the front. */
+export function withoutWakeResidue(said: string): string {
+  return said.replace(/^(?:(?:hey |ok |okay )?(?:hearth|heart|小爐|小炉|小盧|小卢|小路)\s*)+/u, "").trim();
 }
 
 const READERS: Record<StatusAsked, { capability: string; path: string }> = {

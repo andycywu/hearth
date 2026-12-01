@@ -14,6 +14,7 @@ import {
 } from "@hearthkit/core";
 import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { TvModule } from "./tv-module.js";
+import { foregroundReadBack } from "./app-launch.js";
 import type { CliOptions } from "./args.js";
 
 export interface AssembledRoom {
@@ -75,14 +76,16 @@ export async function assembleRoom(
   });
   const reach = await attachTransports(devices, transports);
   const standby = moduleStandby(platform, deps.tv, reach.capabilities);
-  const tools = [...reach.tools, ...standby.tools, ...(deps.hostStatus ?? (opts.platform === "linux" ? [await hostStatusTool()] : []))];
+  // What a launched application is verified against (app-launch.ts); the agent's graph is told to use it once built.
+  const front = foregroundReadBack(platform);
+  const tools = [...reach.tools, ...standby.tools, ...front.tools, ...(deps.hostStatus ?? (opts.platform === "linux" ? [await hostStatusTool()] : []))];
 
   const notes = [
     ...reach.notes,
     ...reach.failed.map((id) => `${id}: transport failed and was dropped`),
   ];
   const tree = deviceTreeText(devices).split("\n").map((line) => `room: ${line}`);
-  return { devices, capabilities: [...reach.capabilities, ...standby.capabilities], tools, notes, tree };
+  return { devices, capabilities: [...reach.capabilities, ...standby.capabilities, ...front.capabilities], tools, notes, tree };
 }
 
 /**

@@ -7,7 +7,7 @@
  * expects `failed` is not a failing scenario: it passes when the box says `failed` about a set that did not do it.
  *
  * Some of these pin a limit rather than a success, and say so in `gap`: nothing in this room can wake the
- * television, an application is not something the box opens without a model, and nothing in the HAL can read
+ * television, an application the set does not have falls through to conversation, and nothing in the HAL can read
  * whether a port has a signal. They are here so that the day one of them changes, a test says so.
  *
  * No model is used. What is measured is what the box does by itself.
@@ -20,6 +20,10 @@ import { createNoModelPilotClient } from "./no-modelpilot.js";
 import { assembleRoom } from "./room.js";
 import { createSimTv, simPlatform, type SimFaults, type SimState, type SimTv } from "./sim-tv.js";
 import { answerTurn } from "./voice-loop.js";
+import { verifyAppLaunches } from "./app-launch.js";
+import type { AppControl, PlatformProvider } from "@hearthkit/platform-api";
+
+const NO_APPS = {} as AppControl;
 
 /** How long the simulated set is given to answer a call in a scenario. The real bound is 6 s (tv-module.ts); the mechanism is the same. */
 export const SIM_TIMEOUT_MS = 150;
@@ -59,7 +63,7 @@ export interface SimRun {
 }
 
 /** A room with the simulated set in it, a console on the bus, and an agent that has probed it. */
-export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number } = {}): Promise<{ agent: Agent; sim: SimTv }> {
+export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number } = {}): Promise<{ agent: Agent; sim: SimTv; platform: PlatformProvider }> {
   const base = createWebAdapter();
   await base.init();
   const sim = createSimTv(o.start ? { state: o.start } : {});
@@ -72,8 +76,9 @@ export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number
     platform, llm: createNoModelPilotClient(), devices: room.devices, capabilities: room.capabilities, tools: room.tools,
     confirm: async () => true,
   });
+  verifyAppLaunches(agent.capabilities);
   await agent.probeCapabilities();
-  return { agent, sim };
+  return { agent, sim, platform };
 }
 
 /** One sentence to an agent, and what came of it. A turn that throws is a reply, not a crash: that is how the CLI treats it. */
@@ -83,7 +88,7 @@ export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimR
   let reply: string;
   let record: string[] = [];
   try {
-    const turn = await answerTurn(agent, say);
+    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS) });
     reply = turn.text; record = turn.record;
   } catch (err) {
     reply = `That didn't work: ${err instanceof Error ? err.message : String(err)}`;
@@ -145,12 +150,21 @@ export const SIM_SCENARIOS: SimScenario[] = [
     gap: "the switch is verified and the screen is black: nothing in the HAL reads whether a port has a signal" },
 
   // — applications —
-  { id: "app-launch", family: "application", title: "an installed application is asked for",
-    say: "open netflix", expect: { steps: [], state: { app: undefined }, reply: /nothing is configured to answer that/ },
-    gap: "opening an application is not a plan the box makes by itself; without a model it says so and sends nothing" },
-  { id: "app-launch-broken", family: "application", title: "an application that is listed and does not start", faults: { launchFails: ["tv.broken.app"] },
-    say: "open brokenflix", expect: { steps: [], state: { app: undefined }, reply: /nothing is configured to answer that/ },
-    gap: "the same limit; a launch that is accepted and never comes to the front cannot be met without a model" },
+  { id: "app-launch", family: "application", title: "an installed application is asked for, and comes to the front",
+    say: "open netflix", expect: { steps: ["verified"], state: { app: "com.netflix.ninja" }, reply: /^Opened Netflix\.$/ } },
+  { id: "app-launch-zh", family: "application", title: "the same, asked in Chinese",
+    say: "打開 YouTube", expect: { steps: ["verified"], state: { app: "com.youtube.tv" }, reply: /^已打開 YouTube。$/ } },
+  { id: "app-launch-broken", family: "application", title: "an application that is listed, accepts the launch and never comes to the front", faults: { launchFails: ["tv.broken.app"] },
+    say: "open brokenflix", expect: { steps: ["unverified"], state: { app: undefined }, reply: /I sent the command to open Brokenflix, but nothing here can confirm it\./ } },
+  { id: "app-launch-other-in-front", family: "application", title: "the launch is accepted and another application stays in front", warm: ["open netflix"], faults: { launchFails: ["tv.broken.app"] },
+    say: "open brokenflix", expect: { steps: ["failed"], state: { app: "com.netflix.ninja" }, reply: /I couldn't open Brokenflix: read back tv\.foregroundApp = com\.netflix\.ninja/ } },
+  { id: "app-launch-blind", family: "application", title: "the application starts on a set that cannot say which one is in front", faults: { blindToApps: true },
+    say: "open netflix", expect: { steps: ["unverified"], state: { app: "com.netflix.ninja" }, reply: /nothing here can confirm it/ } },
+  { id: "app-launch-already", family: "application", title: "the application that is already in front", warm: ["open netflix"],
+    say: "open netflix", expect: { steps: [], state: { app: "com.netflix.ninja" }, reply: /already/ } },
+  { id: "app-launch-unknown", family: "application", title: "an application the set does not have",
+    say: "open disney", expect: { steps: [], state: { app: undefined }, reply: /nothing is configured to answer that/ },
+    gap: "an application that is not installed is not something the box can say much about without a model: it falls through to conversation" },
 
   // — volume —
   { id: "volume-up", family: "volume", title: "louder, from 30",

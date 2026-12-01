@@ -24,7 +24,8 @@ describe("assembleRoom", () => {
     const platform = createWebAdapter();
     await platform.init();
     const room = await assembleRoom(parseArgs(["--room", "demo"]), platform, { persist: false });
-    expect(room.capabilities).toEqual([]);
+    // Nothing from a bus — only the reader a launched application is verified against, which every room has.
+    expect(room.capabilities.map((c) => c.id)).toEqual(["tv.app.get_foreground"]);
     expect(room.notes).toEqual([]);
     expect(room.tree.join("\n")).toMatch(/PlayStation 5 \[ps5\]/);
   });

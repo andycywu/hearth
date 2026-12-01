@@ -21,6 +21,7 @@ import { parseArgs, HELP, type CliOptions } from "./args.js";
 import { readLines } from "./terminal.js";
 import { assembleRoom } from "./room.js";
 import { runReport } from "./report.js";
+import { verifyAppLaunches } from "./app-launch.js";
 import { runSetup } from "./setup.js";
 import { runStt } from "./stt.js";
 import { createLocalListener, type LocalListener, type Recogniser } from "./local-listener.js";
@@ -309,6 +310,7 @@ async function main(): Promise<number> {
   // Same as the TV hosts: find out what this machine can actually do before
   // offering it. On Linux with no audio backend that is the difference between
   // "I can set volume" and being able to.
+  verifyAppLaunches(agent.capabilities);   // a launched application is read back, where the set can say which is in front
   const capabilities = await agent.probeCapabilities();
   if (!opts.quiet && !opts.json) {
     for (const note of capabilities.notes) stderr.write(`hearth: ${note}
@@ -425,7 +427,7 @@ async function main(): Promise<number> {
       try {
         const result = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
-          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal });
+          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);

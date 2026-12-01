@@ -51,6 +51,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **"Open Netflix" is a plan with a read-back, not a favour asked of a model (2026-12-01).** It was the one
+  everyday command the box could not close by itself: with no ModelPilot it said nothing was configured, and with
+  it the model called `launch_app` in conversation — no plan, no outcome word, and a launch the set accepted and
+  never showed was reported as done. `apps/cli/src/app-launch.ts`: a whole utterance that is "open <name>" (English
+  or Chinese, with or without what is left of the wake word) is looked up among the set's applications, and when
+  the name means exactly one of them the agent pursues the goal "that application is in front". The launch is read
+  back through a new reader, `tv.app.get_foreground`: `verified` when the set says it is in front, `failed` with
+  the one that is in front instead, `unverified` when the set shows nothing or cannot say. The reply uses the
+  application's name, not its id — "Opened Netflix." / 「已打開 YouTube。」. A name the set does not have, or one
+  that could be two applications, sends nothing and goes on to conversation, where a model can ask which; and
+  「打開電視」 names no application, so it is still the power skill's. It stays a medium-risk step and is asked
+  first.
+  A television module can now supply the applications (`TvModule.apps`, bounded like every other call into a
+  module) — a box beside a television has none of its own. That is the abstract half only: **on the Pi nothing
+  changes until the set's own module implements it**, and a module that cannot tell which application is in front
+  will get `unverified`, which is the truth. Kept out of core on purpose: the television bundles are at 99 % of
+  their size budget, and core cannot assume a foreground read on every target.
+  The simulator's library is 46 scenarios with three limits left (waking the set, a port with no signal, an
+  application that is not installed). Not tried on a real set. 1588 tests.
+
 - **Told to stop, the box stops talking — and stops (2026-12-01).** A stop that arrived while the reply was being
   spoken used to wait for the sentence: 5.6 s on the Pi between the signal and the exit. The owner: make it be
   quiet at once. `VoicePipeline` gains an optional `stopSpeaking()`; the Linux voice keeps a handle on the sentence

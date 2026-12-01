@@ -18,6 +18,7 @@
  *  - `noSignal`  — ports with nothing plugged in. The input still switches; nothing in the HAL can read a signal, so
  *                  the simulator records it and the runtime cannot see it. That gap is a scenario of its own.
  *  - `launchFails` — applications that are listed and do not start.
+ *  - `blindToApps` — a set that cannot say which application is in front.
  *
  * No clock is faked: a delay is a real `setTimeout`, kept to tens of milliseconds by the scenarios, so what is
  * exercised is the same code path a slow set exercises.
@@ -57,6 +58,8 @@ export interface SimFaults {
   volumeStep?: number;
   noSignal?: string[];
   launchFails?: string[];
+  /** The set cannot say which application is in front (its adapter answers `null`). */
+  blindToApps?: boolean;
 }
 
 export interface SimTv {
@@ -147,7 +150,9 @@ export function createSimTv(o: { state?: Partial<SimState>; faults?: SimFaults; 
   };
 
   const apps = (base: AppControl): AppControl => ({
-    ...base,
+    ...base, ...appControl,
+  });
+  const appControl: Partial<AppControl> = {
     listInstalledApps: async () => SIM_APPS,
     findAppsByName: async (query) => SIM_APPS.filter((a) => a.name.toLowerCase().includes(query.toLowerCase())),
     launchApp: async (appId) => {
@@ -156,8 +161,9 @@ export function createSimTv(o: { state?: Partial<SimState>; faults?: SimFaults; 
       if (faults.launchFails?.includes(appId)) return;          // listed, accepted, and it never comes to the front
       state.app = appId; save();
     },
-    getForegroundApp: () => read("getForegroundApp", () => SIM_APPS.find((a) => a.id === state.app) ?? null),
-  });
+    getForegroundApp: () => read("getForegroundApp", () => (faults.blindToApps ? null : SIM_APPS.find((a) => a.id === state.app) ?? null)),
+  };
+  tv.apps = appControl;
 
   const arm = (more: SimFaults): void => {
     for (const key of Object.keys(faults) as (keyof SimFaults)[]) delete faults[key];
@@ -169,9 +175,7 @@ export function createSimTv(o: { state?: Partial<SimState>; faults?: SimFaults; 
 
 /** A box's platform driving the simulated set: the television's calls bounded as a real module's are. */
 export function simPlatform(base: PlatformProvider, sim: SimTv, opts: { timeoutMs?: number } = {}): PlatformProvider {
-  const over = withTv(base, sim.tv, opts);
-  const provider: PlatformProvider = { ...over, apps: sim.apps(base.apps), has: (cap) => over.has(cap) };
-  return provider;
+  return withTv(base, sim.tv, opts);
 }
 
 /** `--tv-module apps/cli/dist/sim-tv.js`: the whole CLI against no television. `HEARTH_SIM_TV_STATE` shares its state with another process. */

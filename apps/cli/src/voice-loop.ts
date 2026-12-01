@@ -12,6 +12,8 @@ import { addressedTo, matchWake } from "./wake.js";
 import { spokenAnswer } from "./spoken-confirm.js";
 import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js";
 import { answerStatus, statusAsked } from "./status-question.js";
+import { appAsked, openApp } from "./app-launch.js";
+import type { AppControl } from "@hearthkit/platform-api";
 
 export interface ListenOptions {
   ring?: StatusRing | undefined;
@@ -96,6 +98,8 @@ export async function answerTurn(
      * is worth knowing — but no further step is started, and the reply says so.
      */
     signal?: AbortSignal;
+    /** The set's applications. Given, "open Netflix" is planned and read back here; absent, it goes where it always went. */
+    apps?: Pick<AppControl, "findAppsByName">;
   } = {},
 ): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
   const run = opts.signal ? { signal: opts.signal } : {};
@@ -105,7 +109,11 @@ export async function answerTurn(
   if (asked && !opts.signal?.aborted) {
     return { text: await answerStatus(agent, asked, opts.language ?? replyLanguage(text)), retry: false, record: [] };
   }
-  const outcome = await agent.pursueIntent(text, run);
+  // "Open Netflix": a plan when the set has exactly that application; otherwise the sentence goes on as before —
+  // 「打開電視」 names no application and is the power skill's.
+  const app = opts.apps ? appAsked(text) : undefined;
+  const opened = app && opts.apps && !opts.signal?.aborted ? await openApp(agent, opts.apps, app, run) : undefined;
+  const outcome = opened ?? await agent.pursueIntent(text, run);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no
   // steps: it decided the sentence is not a device goal). That is not an answer to the question, so it goes to
   // conversation like anything else that is not plan work. A *skill's* empty plan is different — "already true" —

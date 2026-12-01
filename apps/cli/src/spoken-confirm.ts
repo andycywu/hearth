@@ -22,6 +22,7 @@
  *  - The original sentence still has to pass the spoken-text gate (spoken-guess.ts) on the re-run. A yes consents to
  *    the action; it does not vouch for words that were not clear.
  */
+import { appName } from "./app-launch.js";
 import { matchSkill } from "@hearthkit/core";
 import type { Utterance } from "./spoken-guess.js";
 
@@ -60,7 +61,7 @@ export interface AskedRequest {
 export function questionFor(req: AskedRequest, chinese: boolean): string {
   const source = typeof req.args.source === "string" ? req.args.source.replace(/^hdmi(\d)$/i, "HDMI $1") : undefined;
   const off = /_power_off(?:_(.+))?$/.exec(req.name);
-  const app = typeof req.args.appId === "string" ? req.args.appId : undefined;
+  const app = typeof req.args.appId === "string" ? appName(req.args.appId) : undefined;
   if (chinese) {
     const what = req.name === "set_input_source" && source ? `要切換到 ${source} 嗎？`
       : off ? `要關閉${off[1] === undefined || off[1] === "tv" ? "電視" : ` ${off[1]} `}嗎？`
