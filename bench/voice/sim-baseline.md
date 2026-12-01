@@ -6,20 +6,20 @@ The ten commands of `commands.json`, given as their words (no microphone, no rec
 stack with the simulated set at the end, and judged by the set's state before and after. This is the half of the
 benchmark that runs anywhere; recognition, the room and the real set are measured on the Pi and are not in it.
 
-- **Verified: 40 of 50** (80 %), 5 repetitions of each command.
+- **Verified: 50 of 50** (100 %), 5 repetitions of each command.
 - **Recovered after an unreachable set: 8 of 8** — the set gone for one turn, the command said again once it was back.
-- **Planned on the box with no model: 8 of 10 commands.** The rest need ModelPilot and are counted as not verified here.
+- **Closed by the box with no model: 10 of 10 commands.** One that needs ModelPilot is counted as not verified here.
 - No latency is given: against a set that answers at once a turn takes about a millisecond, which is not a time anyone waits. Recognition is, and it is measured on the Pi.
 
 | Command | Said | Verified | Recovered | Why not |
 |---|---|---|---|---|
-| zh-ask-volume | 現在音量多少 | 0/5 | — | says: "30" not in: I can change the volume, mute, and the television's power on my own, but nothing is configured to answer that: set a Mod |
+| zh-ask-volume | 現在音量多少 | 5/5 | — |  |
 | zh-quieter | 小聲一點 | 5/5 | yes |  |
 | zh-louder | 大聲一點 | 5/5 | yes |  |
 | zh-volume-20 | 音量調到二十 | 5/5 | yes |  |
 | zh-mute | 靜音 | 5/5 | yes |  |
 | zh-hdmi3 | 切到 HDMI 3 | 5/5 | yes |  |
 | zh-panel | 把畫面縮小 | 5/5 | yes |  |
-| en-ask-volume | what's the volume? | 0/5 | — | says: "30" not in: I can change the volume, mute, and the television's power on my own, but nothing is configured to answer that: set a Mod |
+| en-ask-volume | what's the volume? | 5/5 | — |  |
 | en-turn-it-down | turn it down | 5/5 | yes |  |
 | en-hdmi3 | switch to HDMI 3 | 5/5 | yes |  |

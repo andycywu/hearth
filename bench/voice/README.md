@@ -41,7 +41,7 @@ failed build.
 It measures what lies between a correct transcript and a verified reading. It
 says nothing about recognition, the room or a real set; a good number here does
 not stand in for a run on the Pi. A command the box cannot close without
-ModelPilot counts as not verified, which is why the baseline is 80 %.
+ModelPilot counts as not verified; today all ten are closed without it.
 
 `node tools/voice-replay.mjs --tv sim` replays the recordings against the
 simulated set instead of a real one: the real recogniser and wake word, no

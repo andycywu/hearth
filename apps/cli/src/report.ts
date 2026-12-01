@@ -67,7 +67,7 @@ export async function runReport(
   const log = (line: string): void => { if (!opts.quiet) io.err(`hearth: ${line}\n`); };
 
   const { tv, turns, ...roomDeps } = deps;
-  const room = await assembleRoom(opts, platform, { ...roomDeps, persist: false });
+  const room = await assembleRoom(opts, platform, { ...roomDeps, tv, persist: false });
   for (const note of [...room.notes, ...room.tree]) log(note);
 
   // No model. The four scenarios are the deterministic planner's territory, and

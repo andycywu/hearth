@@ -9,9 +9,11 @@
  */
 import {
   discoverRoom, attachTransports, transportSources, deviceTreeText,
+  createDevicePowerCapabilities, toolsFromCapabilities, W,
   defineTool, type DeviceGraph, type DeviceTransport, type Capability, type Tool,
 } from "@hearthkit/core";
 import type { PlatformProvider } from "@hearthkit/platform-api";
+import type { TvModule } from "./tv-module.js";
 import type { CliOptions } from "./args.js";
 
 export interface AssembledRoom {
@@ -31,6 +33,8 @@ export interface RoomDeps {
   transports?: (opts: CliOptions) => Promise<DeviceTransport[]>;
   /** Substituted in tests; the real one reads /sys, /proc and `vcgencmd`. */
   hostStatus?: Tool[];
+  /** The television module this run drives the set through, if any: its standby becomes `tv.power.off` where nothing else offers it. */
+  tv?: TvModule | undefined;
 }
 
 /**
@@ -67,14 +71,45 @@ export async function assembleRoom(
     ...(transports.length ? { sources: transportSources(transports) } : {}),
   });
   const reach = await attachTransports(devices, transports);
-  const tools = [...reach.tools, ...(deps.hostStatus ?? (opts.platform === "linux" ? [await hostStatusTool()] : []))];
+  const standby = moduleStandby(platform, deps.tv, reach.capabilities);
+  const tools = [...reach.tools, ...standby.tools, ...(deps.hostStatus ?? (opts.platform === "linux" ? [await hostStatusTool()] : []))];
 
   const notes = [
     ...reach.notes,
     ...reach.failed.map((id) => `${id}: transport failed and was dropped`),
   ];
   const tree = deviceTreeText(devices).split("\n").map((line) => `room: ${line}`);
-  return { devices, capabilities: reach.capabilities, tools, notes, tree };
+  return { devices, capabilities: [...reach.capabilities, ...standby.capabilities], tools, notes, tree };
+}
+
+/**
+ * The television module's standby, as the capability "turn off the tv" plans with.
+ *
+ * `powerStandby` has been in the HAL from the start and nothing offered it: on a box with a module that could put
+ * the set in standby, "turn off the tv" was answered "I can't do that on this TV" (found on the simulated
+ * television, 2026-12-01) — while `hearth report` listed the module as the thing that performs it.
+ *
+ * Offered only where nothing else is: a set reachable over CEC already has `tv.power.off` with a power status to
+ * read back, and that is the better route. The module's has nothing to read — the HAL has no power state — so its
+ * outcome is `unverified`: sent, and not confirmed. It is a medium-risk step like any standby, so it is asked first.
+ */
+export function moduleStandby(
+  platform: PlatformProvider, tv: TvModule | undefined, existing: readonly Capability[],
+): { capabilities: Capability[]; tools: Tool[] } {
+  if (typeof tv?.system?.powerStandby !== "function" || existing.some((c) => c.id === "tv.power.off")) return { capabilities: [], tools: [] };
+  const off = createDevicePowerCapabilities("tv", "tv-module").find((c) => c.id === "tv.power.off")!;
+  const capability: Capability = {
+    ...off,
+    tool: "tv_module_power_off",
+    description: "Put the television into standby through its module.",
+    // Nothing reads the set's power through a module, so this is checked against the world — where only our own
+    // assumption will be found, which is `unverified` and not a claim.
+    verification: { kind: "state", predicate: { path: W.device("tv", "power"), equals: "standby" } },
+  };
+  return {
+    capabilities: [capability],
+    tools: toolsFromCapabilities([capability], { "tv.power.off": async () => { await platform.system.powerStandby(); return {}; } }),
+  };
 }
 
 /**

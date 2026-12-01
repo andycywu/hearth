@@ -51,6 +51,28 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **"What's the volume?" is answered by reading it, and "turn off the tv" reaches the module's standby
+  (2026-12-01).** Both were limits the simulated television pinned the same morning.
+  - A question about the set — how loud, is it muted, which input, in English or Chinese — was conversation: two
+    ModelPilot round-trips for a fact one read away, and no answer at all without ModelPilot from a box that could
+    read it. `apps/cli/src/status-question.ts` recognises the question when it is the whole utterance and answers
+    from a read made for it: "The volume is 30." / 「現在音量是 30，目前是靜音。」. Nothing is said from memory: if
+    the set cannot be read the answer is "I couldn't read the volume from the television just now." The first
+    version decided a reading was fresh by its timestamp and a test caught it saying the remembered 20 for a set it
+    could not reach — a command and a failed read in the same millisecond look alike by time. Freshness is now
+    taken from the read's own result. The simulator benchmark goes from 40 of 50 to 50 of 50
+    (`bench/voice/sim-baseline.md`); on the Pi this should take the planner's five seconds off the two question
+    commands, which has not been measured.
+  - `powerStandby` was in the HAL and nothing offered it, so with a module that could put the set in standby the
+    box said it could not — while `hearth report` credited the module with it. `moduleStandby` in `room.ts` now
+    offers the module's standby as `tv.power.off`, only where nothing else does: over CEC the set's power can be
+    read back, and that route stays first. Through a module nothing reads the set's power, so the outcome is
+    `unverified` — "I sent the command to turn off the TV, but nothing here can confirm it." — whether the set went
+    to standby or acknowledged and stayed on; the scenario for each pins the same word. It is a medium-risk step
+    and is asked first like any standby. Waking the television is still out of reach without CEC.
+  Forty-one scenarios now; four of them limits (waking the set, a port with no signal, two for applications).
+  Neither change has been tried on the Pi or the real set. 1558 tests.
+
 - **A television that is not there, thirty-seven things it can do to a command, and the benchmark run on every
   change (2026-12-01).** `apps/cli/src/sim-tv.ts` is a deterministic set behind the same `TvModule` contract a real
   one implements, with faults a scenario switches on: an answer that comes late, a write that is acknowledged and

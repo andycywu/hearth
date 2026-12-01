@@ -6,9 +6,9 @@
  * step, in order, and where it matters the state the set was left in and a phrase of the reply. A scenario that
  * expects `failed` is not a failing scenario: it passes when the box says `failed` about a set that did not do it.
  *
- * Some of these pin a limit rather than a success, and say so in `gap`: the television's own power is out of reach
- * of this room, an application or a question about the set is not something the box handles without a model, and
- * nothing in the HAL can read whether a port has a signal. They are here so that the day one of them changes, a test says so.
+ * Some of these pin a limit rather than a success, and say so in `gap`: nothing in this room can wake the
+ * television, an application is not something the box opens without a model, and nothing in the HAL can read
+ * whether a port has a signal. They are here so that the day one of them changes, a test says so.
  *
  * No model is used. What is measured is what the box does by itself.
  */
@@ -65,7 +65,7 @@ export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number
   const sim = createSimTv(o.start ? { state: o.start } : {});
   const platform = simPlatform(base, sim, { timeoutMs: o.timeoutMs ?? SIM_TIMEOUT_MS });
   const room = await assembleRoom(parseArgs(["--room", "demo"]), platform, {
-    persist: false,
+    persist: false, tv: sim.tv,
     transports: async () => [createCecTransport(createMockCecBus(structuredClone(MOCK_LIVING_ROOM)))],
   });
   const agent = new Agent({
@@ -117,9 +117,11 @@ export const SIM_SCENARIOS: SimScenario[] = [
   // — power —
   { id: "power-console-on", family: "power", title: "a console in standby wakes over CEC and the set goes to its port",
     say: "play ps5", expect: { steps: ["verified", "verified"], state: { input: "hdmi2" }, reply: /The ps5 is on\. Switched to HDMI 2\./ } },
-  { id: "power-tv-off", family: "power", title: "the television is asked to turn off",
-    say: "turn off the tv", expect: { steps: [], state: { power: "on" }, reply: /can't do that on this TV: devices\.tv\.power/ },
-    gap: "the set's own standby exists in the HAL (powerStandby) and no capability offers it, so the box says it cannot" },
+  { id: "power-tv-off", family: "power", title: "the television is put in standby through its module, which cannot say whether it went",
+    say: "turn off the tv", expect: { steps: ["unverified"], state: { power: "standby" }, reply: /I sent the command to turn off the TV, but nothing here can confirm it\./ } },
+  { id: "power-tv-off-ignored", family: "power", title: "the set acknowledges standby and stays on — and nothing can read that either",
+    faults: { ackOnly: ["powerStandby"] },
+    say: "turn off the tv", expect: { steps: ["unverified"], state: { power: "on" }, reply: /nothing here can confirm it/ } },
   { id: "power-tv-on", family: "power", title: "the television is asked to turn on",
     say: "turn on the tv", expect: { steps: [], reply: /can't do that on this TV: devices\.tv\.power/ },
     gap: "nothing in this room can wake the television itself" },
@@ -188,8 +190,13 @@ export const SIM_SCENARIOS: SimScenario[] = [
   { id: "delay-past-limit-input", family: "delay", title: "the input switches, and says so after the limit", faults: { delayMs: { setInputSource: 300 } },
     say: "switch to hdmi 2", expect: { steps: ["verified"], state: { input: "hdmi2" } } },
   { id: "volume-asked", family: "volume", title: "the volume is asked for, not changed",
-    say: "what's the volume", expect: { steps: [], state: { volume: 30 }, reply: /nothing is configured to answer that/ },
-    gap: "a question about the set's state is conversation: without a model the box does not read the volume out, though it can read it" },
+    say: "what's the volume", expect: { steps: [], state: { volume: 30 }, reply: /^The volume is 30\.$/ } },
+  { id: "volume-asked-muted", family: "volume", title: "the volume is asked for in Chinese, of a muted set", start: { muted: true },
+    say: "現在音量多少", expect: { steps: [], reply: /^現在音量是 30，目前是靜音。$/ } },
+  { id: "delay-past-limit-read", family: "delay", title: "the volume is asked for and the reading does not arrive in time", faults: { delayMs: { getVolume: 300 } },
+    say: "what's the volume", expect: { steps: [], reply: /^I couldn't read the volume from the television just now\.$/ } },
+  { id: "dropout-asked", family: "dropout", title: "the input is asked for while the set is gone", faults: { offline: { after: 0, for: 50 } },
+    say: "which input is it on", expect: { steps: [], reply: /^I couldn't read which input the television is on just now\.$/ } },
 
   // — accepted and not performed —
   { id: "ack-volume", family: "accepted-not-performed", title: "the volume command is acknowledged and nothing changes", faults: { ackOnly: ["setVolume"] },

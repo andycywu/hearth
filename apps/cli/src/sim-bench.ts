@@ -12,12 +12,12 @@
  * run anywhere is run on every change, and a drop in it is a failed build rather than a surprise in the living room.
  *
  * No model is used, so a command the box cannot close by itself is counted as not verified. That is the point of
- * counting it: the share that needs ModelPilot is a number worth knowing.
+ * counting it: the share that needs ModelPilot is a number worth knowing. (It was two of ten until 2026-12-01, when
+ * "what's the volume?" began to be answered from a read.)
  */
 import { judge, type Expectation, type TvState, type Verdict } from "./voice-replay.js";
 import { sayTo, simRoom } from "./sim-scenarios.js";
 import type { SimState } from "./sim-tv.js";
-import { watchTurn } from "./turn-log.js";
 
 export interface BenchItem { id: string; say: string; expect: Expectation }
 
@@ -31,8 +31,6 @@ export interface BenchRow {
   why: string;
   /** After a turn in which the set was unreachable: said again once it was back, and verified. Undefined for a command that changes nothing. */
   recovered?: boolean;
-  /** Planned on this box with no model, in the first run. */
-  local: boolean;
 }
 
 export interface BenchReport {
@@ -44,8 +42,6 @@ export interface BenchReport {
   rate: number;
   recovered: number;
   recoverable: number;
-  /** Share of commands planned with no model. */
-  localShare: number;
 }
 
 /** "小爐小爐，小聲一點" → "小聲一點"; "Hearth, turn it down" → "turn it down". The wake word is whatever stands before the first comma. */
@@ -56,15 +52,12 @@ export function withoutWakeWord(say: string): string {
 
 const tvState = (s: SimState): TvState => ({ volume: s.volume, mute: s.muted, input: s.input as NonNullable<TvState["input"]>, layout: s.layout });
 
-async function once(item: BenchItem): Promise<{ verdict: Verdict; local: boolean }> {
+async function once(item: BenchItem): Promise<Verdict> {
   const { agent, sim } = await simRoom();
   const before = tvState(sim.state);
   const command = withoutWakeWord(item.say);
-  const planned = watchTurn(agent);
   const run = await sayTo(agent, sim, command);
-  const local = (planned().model?.local ?? 0) > 0;
-  const verdict = judge(item.expect, before, tvState(run.state), { trace: [`  🎤 ${command}`], output: run.reply, finished: true });
-  return { verdict, local };
+  return judge(item.expect, before, tvState(run.state), { trace: [`  🎤 ${command}`], output: run.reply, finished: true });
 }
 
 /** The set is unreachable for one turn; the person says it again when it is back. */
@@ -87,15 +80,13 @@ export async function runSimBench(items: BenchItem[], o: { repetitions?: number 
   for (const item of items) {
     let verified = 0;
     let why = "";
-    let local = false;
     for (let i = 0; i < repetitions; i++) {
-      const r = await once(item);
-      if (r.verdict.status === "verified") verified++;
-      else why ||= r.verdict.checks.filter((c) => c.status !== "verified").map((c) => `${c.what}: ${c.detail}`).join("; ");
-      if (i === 0) local = r.local;
+      const verdict = await once(item);
+      if (verdict.status === "verified") verified++;
+      else why ||= verdict.checks.filter((c) => c.status !== "verified").map((c) => `${c.what}: ${c.detail}`).join("; ");
     }
     const recovered = await recovers(item);
-    rows.push({ id: item.id, command: withoutWakeWord(item.say), verified, runs: repetitions, why, local, ...(recovered !== undefined ? { recovered } : {}) });
+    rows.push({ id: item.id, command: withoutWakeWord(item.say), verified, runs: repetitions, why, ...(recovered !== undefined ? { recovered } : {}) });
   }
   const runs = rows.reduce((n, r) => n + r.runs, 0);
   const verified = rows.reduce((n, r) => n + r.verified, 0);
@@ -103,7 +94,6 @@ export async function runSimBench(items: BenchItem[], o: { repetitions?: number 
   return {
     rows, repetitions, verified, runs, rate: runs ? verified / runs : 0,
     recovered: recoverable.filter((r) => r.recovered).length, recoverable: recoverable.length,
-    localShare: rows.length ? rows.filter((r) => r.local).length / rows.length : 0,
   };
 }
 
@@ -120,7 +110,7 @@ export function simBenchMarkdown(report: BenchReport, taken: { date: string; on:
     "",
     `- **Verified: ${report.verified} of ${report.runs}** (${(report.rate * 100).toFixed(0)} %), ${report.repetitions} repetitions of each command.`,
     `- **Recovered after an unreachable set: ${report.recovered} of ${report.recoverable}** — the set gone for one turn, the command said again once it was back.`,
-    `- **Planned on the box with no model: ${Math.round(report.localShare * report.rows.length)} of ${report.rows.length} commands.** The rest need ModelPilot and are counted as not verified here.`,
+    `- **Closed by the box with no model: ${report.rows.filter((r) => r.verified === r.runs).length} of ${report.rows.length} commands.** One that needs ModelPilot is counted as not verified here.`,
     "- No latency is given: against a set that answers at once a turn takes about a millisecond, which is not a time anyone waits. Recognition is, and it is measured on the Pi.",
     "",
     "| Command | Said | Verified | Recovered | Why not |",

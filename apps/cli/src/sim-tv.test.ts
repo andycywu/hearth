@@ -62,7 +62,7 @@ describe("the scenario library", () => {
 
   it("names the limits it pins, so they are read as limits", () => {
     expect(SIM_SCENARIOS.filter((s) => s.gap).map((s) => s.id)).toEqual(
-      ["power-tv-off", "power-tv-on", "input-no-signal", "app-launch", "app-launch-broken", "volume-asked"],
+      ["power-tv-on", "input-no-signal", "app-launch", "app-launch-broken"],
     );
   });
 

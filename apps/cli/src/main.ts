@@ -268,7 +268,7 @@ async function main(): Promise<number> {
 
   // What is in the room, and what this box can reach past the television —
   // HDMI-CEC on a Pi. A box with no bus gets an empty list and one note.
-  const room = await assembleRoom(opts, platform);
+  const room = await assembleRoom(opts, platform, { tv });
   if (!opts.quiet && !opts.json) {
     for (const note of [...room.notes, ...room.tree]) stderr.write(`hearth: ${note}\n`);
   }

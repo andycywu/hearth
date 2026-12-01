@@ -11,6 +11,7 @@ import type { RingState, StatusRing } from "@hearthkit/adapter-linux";
 import { addressedTo, matchWake } from "./wake.js";
 import { spokenAnswer } from "./spoken-confirm.js";
 import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js";
+import { answerStatus, statusAsked } from "./status-question.js";
 
 export interface ListenOptions {
   ring?: StatusRing | undefined;
@@ -98,6 +99,12 @@ export async function answerTurn(
   } = {},
 ): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
   const run = opts.signal ? { signal: opts.signal } : {};
+  // "What's the volume?" is one read away. It is answered from that read — or by saying the set could not be read —
+  // before a planner or a model is asked anything.
+  const asked = statusAsked(text);
+  if (asked && !opts.signal?.aborted) {
+    return { text: await answerStatus(agent, asked, opts.language ?? replyLanguage(text)), retry: false, record: [] };
+  }
   const outcome = await agent.pursueIntent(text, run);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no
   // steps: it decided the sentence is not a device goal). That is not an answer to the question, so it goes to
