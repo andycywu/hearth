@@ -90,6 +90,29 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **「電視不能看了」 — the first feature built for the person the product is for (2026-12-02).** The owner decided
+  the same day that Hearth is to be something an ordinary household buys, and that the first household is a
+  parent's: a box bought by their children (PRODUCT_PLAN, "Revisited 2026-12-02"). What goes wrong in that living
+  room is rarely a fault — a wrong key leaves the set on an input with nothing on it, inside an application, muted
+  or at volume 0 — and the person in front of it does not say "switch to HDMI 1". They say the television is
+  broken. No skill took those words.
+  `apps/cli/src/watch-tv.ts`: the household says once where television comes from (`--watch-source hdmi1`,
+  `$HEARTH_WATCH_SOURCE`, `watchSource` in the config), and "I want to watch TV" / 「我要看電視」 and "the TV isn't
+  working" / 「電視不能看了」 / 「沒有畫面」 / 「電視沒有聲音」 mean one thing: read the set, put it back there awake
+  and audible as one planned goal, and say what was wrong from the steps that had to be taken — 「電視剛才在
+  HDMI 3，已經切回 HDMI 1。」, 「電視本來是靜音，聲音已經打開。」, 「音量本來只有 0，已經調到 15。」. A step that failed
+  is said as a failure in a sentence a person can use (「我想把電視切回 HDMI 1，可是沒有成功。要再試一次嗎？」) with
+  the exact record left to the terminal. Where the set can say, a right input with nothing coming in is said to be
+  that, with the one thing a person can do: 「可能是機上盒沒有開。請看看機上盒的燈有沒有亮。」 When nothing was wrong
+  as far as the box can read, it says exactly what it read, sends nothing, and points at the box it cannot see.
+  A household that has not said where television comes from is left as it was.
+  On the Pi against the real set, typed, with the Pi's own port standing in for a set-top box: from YouTube, from a
+  dead HDMI 1, and muted, each was put back and read back `verified` and the sentence named what had been wrong;
+  with a dead port as the source it said the box may be off. Not done: a real set-top box, a spoken sentence, a
+  person who did not write it. Seen and not explained: with YouTube in front the set read as muted and was
+  unmuted. What it cannot see it does not claim — a set-top box that is on and showing its own error page has a
+  signal. 1615 tests.
+
 - **The signal read met a real set, and was wrong twice before it was right (2026-12-02).** The entry below this
   one shipped a guess — a source is slow to lock, so wait on "no signal" and believe "signal" at once — and a
   simulator that agreed with it. On the real television three dead ports each answered "signal present" for the

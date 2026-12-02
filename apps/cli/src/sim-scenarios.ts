@@ -89,7 +89,7 @@ export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number
 const platforms = new WeakMap<SimTv, PlatformProvider>();
 
 /** One sentence to an agent, and what came of it. A turn that throws is a reply, not a crash: that is how the CLI treats it. */
-export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimRun> {
+export async function sayTo(agent: Agent, sim: SimTv, say: string, household: { watchSource?: string } = {}): Promise<SimRun> {
   const from = sim.sent.length;
   const began = Date.now();
   let reply: string;
@@ -97,7 +97,7 @@ export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimR
   try {
     const system = platforms.get(sim)?.system;
     const hasSignal = system?.hasSignal ? () => system.hasSignal!() : undefined;
-    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS), ...(hasSignal ? { picture: { hasSignal, settleMs: 0, lockMs: 0 } } : {}) });
+    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS), ...household, ...(hasSignal ? { picture: { hasSignal, settleMs: 0, lockMs: 0 } } : {}) });
     reply = turn.text; record = turn.record;
   } catch (err) {
     reply = `That didn't work: ${err instanceof Error ? err.message : String(err)}`;

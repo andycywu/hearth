@@ -79,6 +79,8 @@ export interface CliOptions {
    * layout and keys replace the box's own; anything it does not offer stays the box's.
    */
   tvModule?: string;
+  /** The input television comes from in this household (`hdmi1`): where "I want to watch TV" puts the set back. */
+  watchSource?: string;
   /**
    * `hearth setup`: look at this box, write `~/.config/hearth/config.json` so
    * the next `hearth` needs no flags, and say what the box can do.
@@ -230,6 +232,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // These three exist so `hearth setup` can write a config that stands in for
   // flags (see config.ts); they are read from the environment the same way.
   if (env.HEARTH_TV_MODULE) opts.tvModule = env.HEARTH_TV_MODULE;
+  if (env.HEARTH_WATCH_SOURCE) setWatchSource(opts, env.HEARTH_WATCH_SOURCE, "HEARTH_WATCH_SOURCE");
   if (env.HEARTH_CEC) opts.cec = env.HEARTH_CEC === "off" ? false : env.HEARTH_CEC;
   if (env.HEARTH_VOICE === "1") opts.voice = true;
   if (env.HEARTH_LEDS === "1") opts.leds = true;
@@ -417,6 +420,7 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--no-cec": opts.cec = false; break;
       case "--no-save": opts.save = false; break;
       case "--cec": { const v = takeValue("--cec"); if (v !== undefined) opts.cec = v; break; }
+      case "--watch-source": { const v = takeValue("--watch-source"); if (v !== undefined) setWatchSource(opts, v, "--watch-source"); break; }
       case "--tv-module": { const v = takeValue("--tv-module"); if (v !== undefined) opts.tvModule = v.trim() || undefined; break; }
       case "--intents": {
         const v = takeValue("--intents");
@@ -632,7 +636,9 @@ OPTIONS
                           for it ("Hard, turn it down" counts for "hearth" by default; $HEARTH_WAKE_ALIASES=a,b replaces the list)
       --cec <device>      CEC adapter to discover with (default /dev/cec0, linux)
       --no-cec            do not touch the CEC bus
-      --tv-module <path>  a module that drives the television from this box (or $HEARTH_TV_MODULE):
+      --watch-source <in> the input television comes from here, e.g. hdmi1 (or $HEARTH_WATCH_SOURCE):
+                      "I want to watch TV" and "the TV isn't working" put the set back there
+  --tv-module <path>  a module that drives the television from this box (or $HEARTH_TV_MODULE):
                           its volume, input, picture layout and keys replace this box's own
       --modelpilot <t>    official|local|off — which named ModelPilot to use (or $MODELPILOT_TARGET;
                           keys: $MODELPILOT_OFFICIAL_API_KEY, $MODELPILOT_LOCAL_API_KEY)
@@ -688,4 +694,11 @@ EXAMPLES
 export function parseLanguages(value: string): string[] | undefined {
   const list = value.split(/[,，\s]+/).map((l) => l.trim()).filter(Boolean);
   return list.length && list.every((l) => /^[a-z]{2,3}([-_][a-z0-9]{2,8})*$/i.test(l)) ? list : undefined;
+}
+
+/** `hdmi1` … `hdmi4`, `tv`, `av`; written the way people write it ("HDMI 1") is taken too. Anything else is a warning and no setting. */
+function setWatchSource(opts: CliOptions, value: string, from: string): void {
+  const source = value.trim().toLowerCase().replace(/\s+/g, "");
+  if (/^(?:hdmi[1-9]|tv|av|component)$/.test(source)) opts.watchSource = source;
+  else if (source) opts.warnings.push(`${from} ${JSON.stringify(value)}: not an input (hdmi1 … hdmi4, tv, av) — ignored`);
 }

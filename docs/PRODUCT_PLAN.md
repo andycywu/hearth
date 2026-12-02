@@ -66,6 +66,41 @@ ModelPilot owns model execution, provider selection, STT / TTS routing,
 fallback and execution cost metadata. Device state does not move into
 ModelPilot. The work list that follows from this is [`BACKLOG.md`](BACKLOG.md).
 
+## Revisited 2026-12-02 — a product an ordinary household buys
+
+Decided by the owner. The two sections above describe who would use what exists; this one says who it is to be
+built for. Hearth is to be a product that people who do not own a soldering iron pay for, and its features are
+chosen by what one household needs, in this order.
+
+**First: the box bought for a parent.** The buyer is the grown child; the user is the parent. The trouble is not
+that a remote control is slow. It is that a wrong key leaves the television on an input with nothing on it, inside
+an application, or silent, and the person in front of it cannot say what happened and telephones someone who cannot
+see the screen. What Hearth has that the assistants on the remote do not is exactly what this needs: it knows what
+state the set is really in, it can put it back, and it says so when it could not. Voice is one way in, not the
+product.
+
+What that household needs, and where each stands:
+
+- "I want to watch TV" / 「電視不能看了」 puts the set back and says what was wrong — built 2026-12-02 (`watch-tv.ts`),
+  tried on one set with no set-top box.
+- The set-top box itself: on a production television the only roads are HDMI-CEC and infrared, and the box that
+  carries television in most of these homes takes infrared only. There is no infrared here yet, and an infrared
+  command cannot be read back — how that is said honestly is not settled.
+- The child sees the set's state from a telephone and can put it right from there. Not built; nothing here leaves
+  the house today.
+- A button to hold while speaking. A parent will not keep a wake word, and no wake word here has been measured on
+  a person.
+- A voice in Chinese worth listening to. ModelPilot's is still refused.
+- A box that is plugged in and works, not a Pi, a microphone hat and a command line.
+
+**Second, on the same box: a child's television time.** Mostly rules and a telephone, little voice. It wants the
+opposite of the first — the box must refuse the person speaking and answer to the parent — so who is speaking and
+what they may do has to be designed in, and is not yet a concept in this code.
+
+**Third, and not sold by itself: one sentence for a room of devices.** It comes with the first two.
+
+Not done, on purpose and known to be a bet: nobody outside this project has been asked whether they would pay.
+
 ## The flywheel
 
 Two wheels, one shared asset.

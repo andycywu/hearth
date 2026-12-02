@@ -302,3 +302,11 @@ HDMI 4" (the Pi's own port) was `verified` and added nothing. Before that worked
 answers "signal present" for the first 250–500 ms after a switch, the opposite of what had been assumed, and that
 the read was not reaching the CLI at all (CHANGELOG, same day). A source that is plugged in and asleep was not
 tried. How the set is asked is withheld.
+
+**2026-12-02, evening — 「電視不能看了」.** Typed on the Pi with `--watch-source hdmi4`, the Pi's own port standing in
+for a set-top box. From YouTube: switched back, `verified`, 「電視剛才在應用程式的畫面，已經切回 HDMI 4。」 — and the
+set read as muted there and was unmuted, which is not explained. From a dead HDMI 1: 「電視剛才在 HDMI 1，已經切回
+HDMI 4。現在有畫面了。」 Muted by hand, then 「電視沒有聲音」: unmuted, `verified`. With nothing wrong: what was read
+(on, HDMI 4, not muted, volume 27, a picture coming in) and nothing sent. With `--watch-source hdmi1`, a port with
+nothing on it: put there, and told that the box may be off. No set-top box, no spoken sentence; the volume was
+left at 27.
