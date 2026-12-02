@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  answerPhones, cleanName, CODE_MINUTES, createFamily, createFamilyServer, phoneAsked, readFamilyState, sayRemoteFix,
+  answerPhones, cleanName, CODE_MINUTES, createFamily, createFamilyServer, pairingNotice, phoneAsked, readFamilyState, sayPaired, sayRemoteFix,
   type Family, type FamilyMember, type FamilyStore, type Phones,
 } from "./family.js";
 import { sayTo, simRoom } from "./sim-scenarios.js";
@@ -16,9 +16,18 @@ const memory = (): FamilyStore & { file: unknown } => {
 const household = (start = 1_800_000_000_000) => {
   const store = memory();
   const clock = { now: start };
+  const told: string[] = [];
   let n = 0;
-  const family = createFamily({ store, now: () => clock.now, code: () => "482917", token: () => `${"ab".repeat(15)}${String(++n).padStart(2, "0")}` });
-  return { family, store, clock };
+  const family = createFamily({
+    store, now: () => clock.now, code: () => "482917", token: () => `${"ab".repeat(15)}${String(++n).padStart(2, "0")}`,
+    onPaired: (m) => { told.push(`paired ${m.name}`); }, onNumberGone: () => { told.push("number gone"); },
+  });
+  return { family, store, clock, told };
+};
+/** The door as main.ts hands it to a turn: with an address, and a screen that holds the number up or not. */
+const door = (family: Family, o: { address?: string; onScreen?: boolean; served?: boolean } = {}): Phones => {
+  const whole = (n: { code: string; minutes: number } | undefined) => (n ? { ...n, ...(o.address ? { address: o.address } : {}), ...(o.onScreen ? { onScreen: true } : {}) } : undefined);
+  return { begin: () => (o.served === false ? undefined : whole(family.begin())), again: () => whole(family.waiting()), forgetAll: () => family.forgetAll() };
 };
 
 describe("the sentences that open and close the door, said in the room", () => {
@@ -39,7 +48,7 @@ describe("the sentences that open and close the door, said in the room", () => {
 
   it("says the number digit by digit with where to type it — and the record does not hold the number", async () => {
     const { family } = household();
-    const phones: Phones = { begin: () => ({ ...family.begin(), address: "http://192.0.2.7:8421" }), forgetAll: () => family.forgetAll() };
+    const phones = door(family, { address: "http://192.0.2.7:8421" });
     const zh = await answerPhones("配對手機", phones, "zh");
     expect(zh?.text).toBe("配對號碼是 4 8 2 9 1 7。請讓手機連上家裡的 Wi-Fi，打開 http://192.0.2.7:8421 ，輸入這個號碼。號碼 10 分鐘內有效，只能用一次。");
     expect(zh?.record.join(" ")).not.toContain("482917");
@@ -49,7 +58,7 @@ describe("the sentences that open and close the door, said in the room", () => {
 
   it("a box that is not serving the page says so instead of giving a number nothing will take", async () => {
     const { family } = household();
-    const off: Phones = { begin: () => undefined, forgetAll: () => family.forgetAll() };
+    const off = door(family, { served: false });
     expect((await answerPhones("配對手機", off, "zh"))?.text).toBe("家人頁面還沒有打開，所以現在不能配對手機。請用 --family-page 重新執行 hearth setup。");
     expect((await family.pair("482917", "小明"))).toEqual({ refused: "no-code" });
   });
@@ -57,20 +66,99 @@ describe("the sentences that open and close the door, said in the room", () => {
   it("is the box's to answer: nothing is sent to the set and no model is asked", async () => {
     const { family } = household();
     const { agent, sim } = await simRoom();
-    const run = await sayTo(agent, sim, "配對手機", { phones: { begin: () => family.begin(), forgetAll: () => family.forgetAll() } });
+    const run = await sayTo(agent, sim, "配對手機", { phones: door(family) });
     expect(run.reply).toMatch(/^配對號碼是 4 8 2 9 1 7。請在手機上打開家人頁面，輸入這個號碼。/);
     expect(run.sent).toEqual([]);
   });
 
   it("forgetting says how many were let go, and they are", async () => {
     const { family } = household();
-    const phones: Phones = { begin: () => family.begin(), forgetAll: () => family.forgetAll() };
+    const phones = door(family);
     expect((await answerPhones("取消手機配對", phones, "zh"))?.text).toBe("目前沒有配對的手機。");
     family.begin();
     const paired = await family.pair("482917", "小明");
     if ("refused" in paired) throw new Error(paired.refused);
     expect((await answerPhones("forget all phones", phones, "en"))?.text).toBe("One phone is unpaired. It can no longer see the television or press the button.");
     expect(await family.member(paired.token)).toBeUndefined();
+  });
+});
+
+describe("a number somebody has to copy by hand", () => {
+  it("is heard as six digits with a pause between each, twice, and no address when a screen is holding it", async () => {
+    const { family } = household();
+    const told = await answerPhones("配對手機", door(family, { address: "http://192.0.2.7:8421", onScreen: true }), "zh");
+    expect(told?.spoken).toBe("配對號碼是：4、8、2、9、1、7。再一次：4、8、2、9、1、7。號碼和網址都留在電視上，慢慢打。");
+    expect(told?.spoken).not.toContain("http");
+    expect(told?.text).toContain("http://192.0.2.7:8421");            // what is read still says where
+    expect(told?.text).toMatch(/號碼會留在電視上。$/);
+    expect((await answerPhones("pair a phone", door(family, { address: "http://192.0.2.7:8421", onScreen: true }), "en"))?.spoken)
+      .toBe("The pairing number is: 4, 8, 2, 9, 1, 7. Once more: 4, 8, 2, 9, 1, 7. The number and the address stay on the television. Take your time.");
+  });
+
+  it("with no screen to hold it the address is said once, after the number, with how to hear it again", async () => {
+    const { family } = household();
+    expect((await answerPhones("配對手機", door(family, { address: "http://192.0.2.7:8421" }), "zh"))?.spoken)
+      .toBe("配對號碼是：4、8、2、9、1、7。再一次：4、8、2、9、1、7。請在手機上打開 http://192.0.2.7:8421 。沒聽清楚可以說「再說一次」。");
+  });
+
+  it("the line a screen holds up is the number in two groups and where to type it", () => {
+    expect(pairingNotice({ code: "482917", minutes: 10, address: "http://192.0.2.7:8421" }, "zh")).toBe("手機配對號碼　482 917　　手機打開 http://192.0.2.7:8421");
+    expect(pairingNotice({ code: "482917", minutes: 10 }, "en")).toBe("Phone pairing number  482 917");
+  });
+
+  it("said again it is the same number, with the minutes it has left — a new one would void the one being typed", async () => {
+    const { family, clock } = household();
+    const phones = door(family, { onScreen: true });
+    await answerPhones("配對手機", phones, "zh");
+    clock.now += 6 * 60_000 + 5_000;
+    for (const s of ["再說一次", "太快了", "我沒聽清楚", "號碼再說一次", "配對號碼是多少"]) {
+      const again = await answerPhones(s, phones, "zh");
+      expect(again?.spoken, s).toBe("4、8、2、9、1、7。再一次：4、8、2、9、1、7。號碼和網址都留在電視上，慢慢打。");
+      expect(again?.text, s).toContain("號碼 4 分鐘內有效");
+      expect(again?.record.join(" "), s).not.toContain("482917");
+    }
+    expect((await answerPhones("say it again", phones, "en"))?.spoken).toMatch(/^4, 8, 2, 9, 1, 7\. Once more: 4, 8, 2, 9, 1, 7\./);
+    expect("token" in await family.pair("482917", "小明")).toBe(true);   // and it still lets a phone in
+  });
+
+  it("\"again\" means the number only while one is waiting; named outright with none waiting, it says there is none", async () => {
+    const { family, clock } = household();
+    const phones = door(family);
+    for (const s of ["再說一次", "太快了", "again", "say that again"]) expect(await answerPhones(s, phones, "zh"), s).toBeUndefined();
+    expect((await answerPhones("號碼再說一次", phones, "zh"))?.text).toBe("現在沒有在等配對的號碼。要配對手機，請說「配對手機」。");
+    expect(phoneAsked("再說一次")).toBeUndefined();
+    expect(phoneAsked("再說一次", true)).toBe("again");
+    family.begin();
+    clock.now += CODE_MINUTES * 60_000 + 1;
+    expect(await answerPhones("再說一次", phones, "zh")).toBeUndefined();   // an expired number is not waiting
+  });
+
+  it("the room is told when a phone is let in, and the screen when the number is no longer good", async () => {
+    const used = household();
+    used.family.begin();
+    await used.family.pair("482917", "小明");
+    expect(used.told).toEqual(["number gone", "paired 小明"]);
+    expect(sayPaired("小明", "zh")).toBe("小明的手機配對好了。");
+    expect(sayPaired("Ann", "en")).toBe("Ann's phone is paired.");
+
+    const locked = household();
+    locked.family.begin();
+    for (let i = 0; i < 5; i++) await locked.family.pair("000000", "x");
+    expect(locked.told).toEqual(["number gone"]);
+    expect(locked.family.waiting()).toBeUndefined();
+
+    const late = household();
+    late.family.begin();
+    late.clock.now += CODE_MINUTES * 60_000 + 1;
+    await late.family.pair("482917", "小明");
+    expect(late.told).toEqual(["number gone"]);
+
+    const letGo = household();
+    letGo.family.begin();
+    await letGo.family.forgetAll();
+    expect(letGo.told).toEqual(["number gone"]);
+    await letGo.family.forgetAll();
+    expect(letGo.told).toEqual(["number gone"]);   // nothing was waiting the second time
   });
 });
 

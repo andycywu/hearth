@@ -90,6 +90,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A pairing number is a thing somebody copies by hand, and the first person to try could not (2026-12-02).**
+  The owner paired a real phone with the family page the afternoon it was built, and the step that lets a phone in
+  did not work for a person. The number was shown on the set as a reply — a strip that is there for some seconds —
+  and was gone before it could be typed. It was spoken once, inside a sentence that also read out the address: 26
+  seconds of speech with six digits somewhere in the middle. The pairing only happened because the number could be
+  read out of a log, which no household has. Three changes, each from that:
+  the number stays on the picture until it is used or void (`TvModule.onNotice`, a line a module holds up until it
+  is taken down; reply strips coming and going must not remove it); aloud it is the six digits with a pause between
+  each, twice, and the address is spoken only when there is no screen to hold it (a turn's answer can now carry a
+  `spoken` sentence that is not the one that is read); and "say it again" / 「再說一次」 / 「太快了」 gives the same
+  number with the minutes it has left — a new number each time would void the one being typed. Those bare words
+  mean the number only while one is waiting. The room is also told when a phone is let in (「小明的手機配對好了。」):
+  who may look at this television does not change in silence either.
+  Also seen in that session and not solved here: nothing spoken woke the box at all — no line was heard from start
+  to finish, so "pair a phone" was typed in; and the speech service refused the Chinese sentence (422, no speech
+  target for this language and speed), so the number was read by espeak-ng, which is hard to follow in Chinese.
+  On the Pi with the real set after the change: the turn reported the number as held on the screen and the spoken
+  sentence took 19 s instead of 26; whether the line is on the picture is the owner's to say, the box cannot read
+  its own overlay back. 1663 tests.
+
 - **The family page: a phone on the home network sees how the television is and can put it back (2026-12-02).**
   The person who buys this box for a parent is not in the parent's living room, and when the call comes they have
   been guessing at keys down a telephone. `--family-page` (kept by `hearth setup`; off unless asked) serves one page

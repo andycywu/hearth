@@ -42,6 +42,13 @@ export interface TvModule {
    * the same where it is seen. How it looks, and when it goes away, is the module's.
    */
   onVoice?(event: VoiceEvent): void | Promise<void>;
+  /**
+   * A line that stays on the picture until it is taken down (`undefined`) — for the thing a person has to copy by
+   * hand, like a pairing number. A reply (`onTurn`) is there for a few seconds and gone, which is right for a
+   * sentence and useless for six digits somebody is typing into a telephone (owner, 2026-12-02: "it went too
+   * fast"). Turns that come and go meanwhile must not take it away.
+   */
+  onNotice?(text: string | undefined): void | Promise<void>;
   close?(): void | Promise<void>;
 }
 

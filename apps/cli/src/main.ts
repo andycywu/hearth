@@ -42,7 +42,7 @@ import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turn
 import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
 import { configAsEnv, loadConfig, saveConfig } from "./config.js";
 import { networkInterfaces } from "node:os";
-import { createFamily, createFamilyServer, FAMILY_PORT, fileFamilyStore, readFamilyState, sayRemoteFix, type FamilyServer, type Phones } from "./family.js";
+import { createFamily, createFamilyServer, FAMILY_PORT, fileFamilyStore, pairingNotice, readFamilyState, sayPaired, sayRemoteFix, type FamilyServer, type PairingNumber, type Phones } from "./family.js";
 import { restoreTelevision, sayNotSetUp, watchAsked } from "./watch-tv.js";
 import type { ReplyLanguage } from "./say-outcome.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
@@ -402,7 +402,35 @@ async function main(): Promise<number> {
   // The family page (family.ts): on the home network, for a phone paired in this room. The language of what it is
   // told, and of what is said aloud here when its button is pressed, is the room's — the last one spoken to the box.
   let roomLanguage: ReplyLanguage = opts.languages?.[0]?.toLowerCase().startsWith("zh") ? "zh" : "en";
-  const family = createFamily({ store: fileFamilyStore() });
+  // The pairing number is held up on the television for as long as it is good, where the set can do that.
+  let numberUp: ReturnType<typeof setTimeout> | undefined;
+  const takeNumberDown = (): void => {
+    if (numberUp === undefined) return;
+    clearTimeout(numberUp); numberUp = undefined;
+    void Promise.resolve().then(() => tv?.onNotice?.(undefined)).catch(() => {});
+  };
+  const holdNumberUp = (n: PairingNumber): boolean => {
+    if (!tv?.onNotice) return false;
+    if (numberUp !== undefined) clearTimeout(numberUp);
+    numberUp = setTimeout(takeNumberDown, n.minutes * 60_000);
+    numberUp.unref?.();
+    void Promise.resolve().then(() => tv?.onNotice?.(pairingNotice(n, roomLanguage))).catch(() => {});
+    return true;
+  };
+  const family = createFamily({
+    store: fileFamilyStore(),
+    onNumberGone: takeNumberDown,
+    // A phone was let in: said in the room, as its own turn, after whatever is being said now.
+    onPaired: (member) => {
+      void oneAtATime(async () => {
+        const aloud = sayPaired(member.name, roomLanguage);
+        if (!opts.quiet && !opts.json) stderr.write(`hearth: family page — a phone was paired as ${member.name}\n`);
+        if (!opts.json) stdout.write(aloud + "\n");
+        await Promise.resolve(tv?.onTurn?.("", aloud)).catch(() => {});
+        if (voice && !stopping) await Promise.resolve(voice.speak(aloud)).catch(() => {});
+      });
+    },
+  });
   let familyServer: FamilyServer | undefined;
   let familyAddress: string | undefined;
   if (opts.familyPage) {
@@ -451,8 +479,13 @@ async function main(): Promise<number> {
       if (!opts.quiet && !opts.json) stderr.write(`hearth: family page not served from this run: ${err instanceof Error ? err.message : String(err)}\n`);
     }
   }
+  const numbered = (n: { code: string; minutes: number }): PairingNumber => {
+    const whole = { ...n, ...(familyAddress ? { address: familyAddress } : {}) };
+    return { ...whole, onScreen: holdNumberUp(whole) };
+  };
   const phones: Phones = {
-    begin: () => (familyServer ? { ...family.begin(), ...(familyAddress ? { address: familyAddress } : {}) } : undefined),
+    begin: () => (familyServer ? numbered(family.begin()) : undefined),
+    again: () => { const n = familyServer ? family.waiting() : undefined; return n ? numbered(n) : undefined; },
     forgetAll: () => family.forgetAll(),
   };
 
@@ -514,8 +547,9 @@ async function main(): Promise<number> {
       const off = live ? agent.events.on("token", ({ delta }) => live.onDelta(delta)) : undefined;
       hush = () => { live?.cancel(); void Promise.resolve(voice?.stopSpeaking?.()).catch(() => {}); };
       let output: string;
+      let aloud: string;
       try {
-        const result = fixed !== undefined
+        const result: Awaited<ReturnType<typeof answerTurn>> = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
           : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(watchSource ? { watchSource } : {}), rememberWatchSource, phones, ...(picture ? { picture } : {}) });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
@@ -526,6 +560,7 @@ async function main(): Promise<number> {
         const question = questions.end(result);
         asking = question !== undefined;
         output = question ?? result.text;
+        aloud = question ?? result.spoken ?? result.text;
         record.ms.answer = Date.now() - began;
         record.heard = command;
         record.reply = output;
@@ -551,7 +586,7 @@ async function main(): Promise<number> {
       if (voice && output.trim() && (!live?.spokeAnything || asking) && !stopping) {   // a question is always said, whatever was streamed before it; nothing is said to someone who has just told the box to stop
         noteFirstSpeech();
         await ring?.show("speaking").catch(() => {});
-        await Promise.resolve(voice.speak(output)).catch(() => {});
+        await Promise.resolve(voice.speak(aloud)).catch(() => {});
       }
       if (voice && firstSpeechMs !== undefined && !opts.quiet && !opts.json) {
         stderr.write(`  🔊 speech began ${firstSpeechMs} ms into the turn${live?.spokeAnything ? " (spoken as it streamed)" : ""}; turn took ${Date.now() - turnStart} ms\n`);
@@ -627,6 +662,7 @@ async function main(): Promise<number> {
   if (!stopping) await modelPilot?.wiring.settled().catch(() => {});
   await spoken?.stop();
   await familyServer?.close();
+  takeNumberDown();
   await local?.stop();            // waits for the model server to be shut down, or it outlives us
   await ring?.off();
   await Promise.resolve(tv?.close?.()).catch(() => {});

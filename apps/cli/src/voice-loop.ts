@@ -114,7 +114,7 @@ export async function answerTurn(
     /** The family page's door. Given, "pair a phone" and "forget all phones" are answered here, by the box (family.ts). */
     phones?: Phones;
   } = {},
-): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
+): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean; /** What is said aloud, where that is not the sentence that is read (a number to copy down). */ spoken?: string }> {
   const run = opts.signal ? { signal: opts.signal } : {};
   // "What's the volume?" is one read away. It is answered from that read — or by saying the set could not be read —
   // before a planner or a model is asked anything.

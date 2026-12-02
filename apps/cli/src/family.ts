@@ -13,7 +13,9 @@
  *    record, which a relay will carry unchanged when there is one.
  *  - **Paired in the room.** A phone is let in by a number the box says aloud (and shows on the set) when someone
  *    standing in front of it asks. Being in the living room is the proof; there is no account and no password.
- *    The number is good once, for ten minutes, and is void after five wrong tries.
+ *    The number is good once, for ten minutes, and is void after five wrong tries. It is a thing a person copies
+ *    by hand, so it stays on the picture until it is used or void, it is said twice with nothing else around it,
+ *    and "say it again" gives the same one — the first person to try could do none of that (2026-12-02).
  *  - **One thing can be done.** The button puts the set back where television comes from. A paired phone cannot
  *    change a channel, open an application, set a volume or type a sentence.
  *  - **Said in the room.** When a phone presses the button, the box says so aloud, with the name the phone gave.
@@ -70,6 +72,8 @@ export type PairRefusal = "no-code" | "expired" | "wrong" | "locked" | "name";
 export interface Family {
   /** A new number, replacing any that was waiting. */
   begin(): { code: string; minutes: number };
+  /** The number that is waiting, if one still is, and the whole minutes it has left. */
+  waiting(): { code: string; minutes: number } | undefined;
   pair(code: string, name: string): Promise<{ token: string; name: string } | { refused: PairRefusal }>;
   member(token: string | undefined): Promise<FamilyMember | undefined>;
   /** Unpair the phone that holds this token. */
@@ -95,6 +99,10 @@ export function createFamily(o: {
   /** Substituted in tests. */
   code?: () => string;
   token?: () => string;
+  /** A phone was let in. The room is told (main.ts): who may look at this television is not changed in silence either. */
+  onPaired?: (member: FamilyMember) => void;
+  /** The number that was waiting is no longer good — used, replaced by nothing, or everyone was let go. */
+  onNumberGone?: () => void;
 }): Family {
   const now = o.now ?? Date.now;
   const newCode = o.code ?? (() => String(randomInt(0, 1_000_000)).padStart(6, "0"));
@@ -116,12 +124,17 @@ export function createFamily(o: {
       waiting = { code: newCode(), until: now() + CODE_MINUTES * 60_000, wrong: 0 };
       return { code: waiting.code, minutes: CODE_MINUTES };
     },
+    waiting() {
+      if (!waiting || now() > waiting.until || waiting.wrong >= CODE_TRIES) return undefined;
+      return { code: waiting.code, minutes: Math.max(1, Math.ceil((waiting.until - now()) / 60_000)) };
+    },
     async pair(code, name) {
       if (!waiting) return { refused: "no-code" };
-      if (now() > waiting.until) { waiting = undefined; return { refused: "expired" }; }
+      if (now() > waiting.until) { waiting = undefined; o.onNumberGone?.(); return { refused: "expired" }; }
       if (waiting.wrong >= CODE_TRIES) return { refused: "locked" };
       if (String(code).replace(/\D/g, "") !== waiting.code) {
         waiting.wrong++;
+        if (waiting.wrong >= CODE_TRIES) o.onNumberGone?.();
         return { refused: waiting.wrong >= CODE_TRIES ? "locked" : "wrong" };
       }
       const who = cleanName(name);
@@ -129,8 +142,11 @@ export function createFamily(o: {
       waiting = undefined;                     // good once
       const token = newToken();
       const f = await open();
-      f.members.push({ name: who, hash: hashOf(token), pairedAt: new Date(now()).toISOString() });
+      const member = { name: who, hash: hashOf(token), pairedAt: new Date(now()).toISOString() };
+      f.members.push(member);
       await o.store.save(f);
+      o.onNumberGone?.();
+      o.onPaired?.(member);
       return { token, name: who };
     },
     async member(token) {
@@ -151,6 +167,7 @@ export function createFamily(o: {
     async forgetAll() {
       const f = await open();
       const n = f.members.length;
+      if (waiting) o.onNumberGone?.();
       waiting = undefined;
       if (n) { f.members = []; await o.store.save(f); }
       return n;
@@ -175,23 +192,80 @@ const FORGET: RegExp[] = [
   /^(?:請|请)?(?:取消|刪除|删除|移除|忘記|忘记)(?:所有|全部)?(?:的)?(?:手機|手机)(?:的)?(?:配對|配对)?$/,
   /^(?:please )?(?:forget|remove|unpair) (?:all |every |all the )?phones?$/,
 ];
+/** Asking for the number again, in words that name it. */
+const AGAIN: RegExp[] = [
+  /^(?:請|请)?(?:再說一次|再说一次|再講一次|再讲一次|再念一次|再唸一次)(?:配對|配对)?(?:號碼|号码)$/,
+  /^(?:配對|配对)?(?:號碼|号码)(?:請|请)?(?:再說一次|再说一次|再講一次|再讲一次|再念一次|再唸一次|是多少|是幾號|是几号|幾號|几号)$/,
+  /^(?:please )?(?:say|read|tell me) (?:the |that )?(?:pairing )?number again(?: please)?$/,
+  /^what(?:'s| is| was) the (?:pairing )?number$/,
+];
+/** The same, in the words people actually use — which mean the number only while one is waiting. */
+const AGAIN_BARE: RegExp[] = [
+  /^(?:請|请)?(?:再說一次|再说一次|再講一次|再讲一次|再念一次|再唸一次|再一次|太快了|我沒聽到|我没听到|我沒聽清楚|我没听清楚|沒聽清楚|没听清楚|多少)$/,
+  /^(?:please )?(?:say (?:it|that) again|again|repeat(?: that| it)?|once more|too fast|i (?:didn't|did not) (?:catch|hear|get) (?:that|it))(?: please)?$/,
+];
 
-export function phoneAsked(text: string): "pair" | "forget" | undefined {
+/** `again` only when the sentence names the number, or (`numberWaiting`) when one is waiting to be typed in. */
+export function phoneAsked(text: string, numberWaiting = false): "pair" | "forget" | "again" | undefined {
   const said = normal(text);
   if (PAIR.some((p) => p.test(said))) return "pair";
   if (FORGET.some((p) => p.test(said))) return "forget";
+  if (AGAIN.some((p) => p.test(said)) || (numberWaiting && AGAIN_BARE.some((p) => p.test(said)))) return "again";
   return undefined;
 }
 
+/** A number to be typed in: what it is, how long it is good for, where it is typed, and whether a screen is holding it up. */
+export interface PairingNumber { code: string; minutes: number; address?: string; onScreen?: boolean }
+
 /** What the turn needs of the family page: a number to say, and a way to let everyone go. `begin` answers nothing when the page is not being served. */
 export interface Phones {
-  begin(): { code: string; minutes: number; address?: string } | undefined;
+  begin(): PairingNumber | undefined;
+  /** The number already waiting, to be said again — the same one. Nothing when none is. */
+  again(): PairingNumber | undefined;
   forgetAll(): Promise<number>;
 }
 
-/** "Pair a phone" / "forget all phones", said at the box. Anything else is not this file's. */
-export async function answerPhones(text: string, phones: Phones, language: ReplyLanguage): Promise<WatchAnswer | undefined> {
-  const asked = phoneAsked(text);
+/** The line a screen holds up while the number is good: the number in two groups, and where to type it. */
+export function pairingNotice(n: PairingNumber, language: ReplyLanguage): string {
+  const grouped = `${n.code.slice(0, 3)} ${n.code.slice(3)}`;
+  return language === "zh"
+    ? `手機配對號碼　${grouped}${n.address ? `　　手機打開 ${n.address}` : ""}`
+    : `Phone pairing number  ${grouped}${n.address ? `    on the phone, open ${n.address}` : ""}`;
+}
+
+/** What is said in the room when a phone has been let in. */
+export function sayPaired(name: string, language: ReplyLanguage): string {
+  return language === "zh" ? `${name}的手機配對好了。` : `${name}'s phone is paired.`;
+}
+
+/**
+ * The number, as a sentence to read and as a sentence to hear. They are not the same sentence. Read, it carries the
+ * address. Heard, an address is twenty seconds of syllables with the number lost in the middle (it was, on the
+ * first try: 26 s, 2026-12-02) — so aloud it is the six digits, a pause between each, twice, and where to look.
+ * The address is spoken only when there is no screen to hold it.
+ */
+function sayNumber(n: PairingNumber, language: ReplyLanguage, again: boolean): { text: string; spoken: string } {
+  const zh = language === "zh";
+  const spaced = n.code.split("").join(" ");
+  const slow = n.code.split("").join(zh ? "、" : ", ");
+  const text = zh
+    ? `配對號碼是 ${spaced}。${n.address ? `請讓手機連上家裡的 Wi-Fi，打開 ${n.address} ，` : "請在手機上打開家人頁面，"}輸入這個號碼。號碼 ${n.minutes} 分鐘內有效，只能用一次。${n.onScreen ? "號碼會留在電視上。" : ""}`
+    : `The pairing number is ${spaced}. ${n.address ? `With the phone on the home Wi-Fi, open ${n.address} and` : "Open the family page on the phone and"} enter it. It works once, for ${n.minutes} minutes.${n.onScreen ? " It stays on the television." : ""}`;
+  const where = n.onScreen
+    ? (zh ? "號碼和網址都留在電視上，慢慢打。" : "The number and the address stay on the television. Take your time.")
+    : n.address
+      ? (zh ? `請在手機上打開 ${n.address} 。沒聽清楚可以說「再說一次」。` : `On the phone, open ${n.address}. Say "say it again" if you missed it.`)
+      : (zh ? "沒聽清楚可以說「再說一次」。" : "Say \"say it again\" if you missed it.");
+  const spoken = zh
+    ? `${again ? "" : "配對號碼是："}${slow}。再一次：${slow}。${where}`
+    : `${again ? "" : "The pairing number is: "}${slow}. Once more: ${slow}. ${where}`;
+  return { text, spoken };
+}
+
+/** "Pair a phone", "say the number again", "forget all phones" — said at the box. Anything else is not this file's. */
+export async function answerPhones(text: string, phones: Phones, language: ReplyLanguage): Promise<(WatchAnswer & { spoken?: string }) | undefined> {
+  const waiting = phones.again();
+  const asked = phoneAsked(text, waiting !== undefined);
   if (!asked) return undefined;
   const say = (z: string, e: string): string => (language === "zh" ? z : e);
   if (asked === "forget") {
@@ -202,6 +276,13 @@ export async function answerPhones(text: string, phones: Phones, language: Reply
       retry: false, record: [`family page: ${n} phone${n === 1 ? "" : "s"} unpaired`],
     };
   }
+  if (asked === "again") {
+    if (!waiting) {
+      return { text: say("現在沒有在等配對的號碼。要配對手機，請說「配對手機」。", "No pairing number is waiting. To pair a phone, say \"pair a phone\"."), retry: false, record: [] };
+    }
+    // The same number: a new one each time would void the one somebody is half-way through typing.
+    return { ...sayNumber(waiting, language, true), retry: false, record: [`family page: the pairing number was said again, ${waiting.minutes} minute${waiting.minutes === 1 ? "" : "s"} left`] };
+  }
   const begun = phones.begin();
   if (!begun) {
     return {
@@ -210,14 +291,8 @@ export async function answerPhones(text: string, phones: Phones, language: Reply
       retry: false, record: [],
     };
   }
-  const spaced = begun.code.split("").join(" ");   // said as six digits, not as a number in the hundred thousands
-  return {
-    text: say(
-      `配對號碼是 ${spaced}。${begun.address ? `請讓手機連上家裡的 Wi-Fi，打開 ${begun.address} ，` : "請在手機上打開家人頁面，"}輸入這個號碼。號碼 ${begun.minutes} 分鐘內有效，只能用一次。`,
-      `The pairing number is ${spaced}. ${begun.address ? `With the phone on the home Wi-Fi, open ${begun.address} and` : "Open the family page on the phone and"} enter it. It works once, for ${begun.minutes} minutes.`),
-    // The number is not in the record: the record is kept, and the number is a key.
-    retry: false, record: [`family page: a pairing number was given, good for ${begun.minutes} minutes`],
-  };
+  // The number is not in the record: the record is kept, and the number is a key.
+  return { ...sayNumber(begun, language, false), retry: false, record: [`family page: a pairing number was given, good for ${begun.minutes} minutes`] };
 }
 
 // --- what the page is told about the set ------------------------------------------------------------------------
