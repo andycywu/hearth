@@ -310,3 +310,23 @@ HDMI 4。現在有畫面了。」 Muted by hand, then 「電視沒有聲音」: 
 (on, HDMI 4, not muted, volume 27, a picture coming in) and nothing sent. With `--watch-source hdmi1`, a port with
 nothing on it: put there, and told that the box may be off. No set-top box, no spoken sentence; the volume was
 left at 27.
+
+**2026-12-02, afternoon — a real phone, and why nothing spoken woke the box.** The owner paired a phone with the
+family page on the home network: the first number was gone from the picture before it could be typed and was read
+from the log; after the change that holds it up, a second pairing went through from the picture. In forty minutes
+of listening (kws, `hearth` / `heart` / 「小爐小爐」) the box was never woken. The detector is not the reason: fed a
+synthesized 「小爐小爐」 and "hearth" directly, it fires on both. The capture is. With the set muted and the fan off,
+thirteen separate opens of the microphone at the same settings (PGA 12 dB) read a "quiet" floor of rms 0.005,
+0.020, 0.020, 0.117, 0.231, 0.287, 0.289, 0.289, 0.290, 0.292, 0.349, 0.392 and 0.563 — the loud ones white
+(half the energy above 4 kHz, all four channels alike, no clipping), the same signature as 2026-11-10 — with two
+`xrun: prepare error: Input/output error` and a kernel trace in the voice-card driver at every start and stop
+(47 "scheduling while atomic" since boot, 6 h). Earlier the same afternoon, with the set on, an open read 0.06,
+mostly below 200 Hz and not on mains harmonics; the detector did not fire on words played into it then either.
+A person at 1 m was measured on 2026-11-10 at what is 0.02–0.04 at this gain. So what the box hears depends on
+which state the codec came up in, and in most of them a voice is under the noise. `hat-check` passes throughout:
+it asks that no channel be flat, and noise is not flat. Not settled: which state is the right one, and whether the
+cause is the driver on this kernel (6.18.50), the HAT, or the supply (`0x50000` all day). Also learned: this Pi's
+sound goes out over HDMI, so Hearth speaks through the set's speakers and is silent when the set is muted — the
+played test words in the last runs were not audible, and those runs say nothing about pickup, only about the floor.
+A Piper voice (zh_CN, medium) run through the sherpa-onnx already on the box took 1.75–2.1 s per second of speech
+with the model loaded and Hearth listening beside it; not a number to quote, and too slow here to be a fallback.
