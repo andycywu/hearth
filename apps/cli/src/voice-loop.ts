@@ -12,7 +12,7 @@ import { addressedTo, matchWake } from "./wake.js";
 import { spokenAnswer } from "./spoken-confirm.js";
 import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js";
 import { answerStatus, statusAsked } from "./status-question.js";
-import { appAsked, launchFound, lookUpApp, sayNoSuchApp } from "./app-launch.js";
+import { appAsked, launchFound, lookUpApp, sayNoSuchApp, televisionItself } from "./app-launch.js";
 import type { AppControl } from "@hearthkit/platform-api";
 
 export interface ListenOptions {
@@ -109,18 +109,21 @@ export async function answerTurn(
   if (asked && !opts.signal?.aborted) {
     return { text: await answerStatus(agent, asked, opts.language ?? replyLanguage(text)), retry: false, record: [] };
   }
-  // "Open Netflix": a plan when the set has exactly that application. 「打開電視」 names no application and is the
-  // power skill's, so a sentence a skill takes goes on as before. Anything else that asked to open a name the set
-  // does not have — or that could be two — is answered here, and is not handed to a model to pick the nearest one.
-  const app = opts.apps ? appAsked(text) : undefined;
+  // "Open Netflix": a plan when the set has exactly that application. A sentence a skill takes is the skill's and
+  // the set is not even asked — 「打開電視」 is power, and so is "open the tv" on a set that lists a "Something TV"
+  // and matches names loosely (a module's table did, 2026-12-02; what a module calls a match is not this file's to
+  // trust). Anything else that asked to open a name the set does not have — or that could be two — is answered
+  // here, and is not handed to a model to pick the nearest one.
+  const skill = matchSkill(text);
+  const app = opts.apps && !(skill && isPlannable(skill)) ? appAsked(text) : undefined;
   let opened: PlanOutcome | undefined;
-  if (app && opts.apps && !opts.signal?.aborted) {
+  if (app && televisionItself(app)) {
+    // "Open the TV" is the television, not something on it: the power skill's, in the words it does not itself take.
+    if (!opts.signal?.aborted) opened = await agent.pursueSkill("tv_power_on", {}, run);
+  } else if (app && opts.apps && !opts.signal?.aborted) {
     const found = await lookUpApp(opts.apps, app);
-    if ("app" in found) opened = await launchFound(agent, found.app, run);
-    else {
-      const skill = matchSkill(text);
-      if (!(skill && isPlannable(skill))) return { text: sayNoSuchApp(found, app, opts.language ?? replyLanguage(text)), retry: false, record: [] };
-    }
+    if (!("app" in found)) return { text: sayNoSuchApp(found, app, opts.language ?? replyLanguage(text)), retry: false, record: [] };
+    opened = await launchFound(agent, found.app, run);
   }
   const outcome = opened ?? await agent.pursueIntent(text, run);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no

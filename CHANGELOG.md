@@ -8,6 +8,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **A skill's sentence is the skill's before the set's applications are asked, and "open the TV" is the
+  television (2026-12-02).** The order was: look the name up among the set's applications, then see whether a
+  skill takes the sentence. It held only because the set's names happened not to collide. Checking a module's table
+  offline, one that matched parts of names answered "tv" with an application called "… TV" — so "open tv" would
+  have opened it. Two changes, both in the CLI: a sentence a plannable skill takes never reaches the application
+  lookup; and "open tv", "open the TV", 「打開 TV」, "launch the television" name the television itself, which the
+  power skill's own patterns do not take, so they are pursued as `tv_power_on` — the same answer as "turn on the
+  tv". "Open Rakuten TV" is still an application. What a module calls a match is the module's business and is not
+  trusted for this. Tried against the simulated set and stand-ins only; nothing was sent to a real set for it. A
+  box with no set's applications is unchanged, "open the tv" included. 1594 tests.
+
 - **A name the set does not have is answered by the box, not handed to a model (2026-12-02).** "Open <name>" with
   no such application used to go on to conversation, "where a model can ask which". On the real set the model did
   not ask: given `open netflix-not-here` it searched for the nearest name and called `launch_app` on Netflix — an

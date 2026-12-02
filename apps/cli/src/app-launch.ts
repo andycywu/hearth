@@ -38,6 +38,15 @@ export function appAsked(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * "Open the TV" names the television, not an application on it. People say it for "turn it on" — 開電視, word for
+ * word — and the power skill's own patterns do not take it, so without this the name "tv" was looked up among the
+ * set's applications and a table that matched loosely found one called "… TV".
+ */
+export function televisionItself(name: string): boolean {
+  return /^(?:(?:the|my) )?(?:tv|television|telly|電視機?|电视机?)$/.test(name.trim());
+}
+
 /** What the set answered for a name: the one application it means, none, several with none exactly it, or no answer. */
 export type AppLookup = { app: AppEntry } | { none: true } | { several: AppEntry[] } | { unasked: true };
 

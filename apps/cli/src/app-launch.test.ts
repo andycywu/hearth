@@ -109,6 +109,41 @@ describe("open an application, against the simulated set", () => {
     expect(run.reply).not.toMatch(/已打開/);
   });
 
+  it("a sentence a skill takes never reaches the set's applications, however loosely the set matches names", async () => {
+    // A module whose table matched parts of names made "open tv" mean an application called "… TV" (2026-12-02).
+    const asked: string[] = [];
+    const loose = { findAppsByName: async (q: string) => { asked.push(q); return [{ id: "rtv", name: "Rakuten TV" }]; } };
+    const pursued: string[] = [];
+    const agent = {
+      pursueIntent: async (text: string) => { pursued.push(text); return undefined; },
+      pursue: async () => { throw new Error("launched an application"); },
+      run: async () => "conversation",
+    };
+    for (const said of ["打開電視", "turn on the tv", "volume up"]) await answerTurn(agent as never, said, { apps: loose });
+    expect(asked).toEqual([]);
+    expect(pursued).toEqual(["打開電視", "turn on the tv", "volume up"]);
+  });
+
+  it("「打開 TV」 and \"open the tv\" are the television itself: power, in the words the power skill does not take", async () => {
+    const asked: string[] = [];
+    const loose = { findAppsByName: async (q: string) => { asked.push(q); return [{ id: "rtv", name: "Rakuten TV" }]; } };
+    const skills: string[] = [];
+    const agent = {
+      pursueIntent: async () => undefined,
+      pursueSkill: async (id: string) => { skills.push(id); return undefined; },
+      pursue: async () => { throw new Error("launched an application"); },
+      run: async () => "conversation",
+    };
+    for (const said of ["open tv", "Open the TV.", "打開 TV", "小爐打開TV", "launch the television", "启动电视机"]) await answerTurn(agent as never, said, { apps: loose });
+    expect(asked).toEqual([]);
+    expect(skills).toEqual(Array(6).fill("tv_power_on"));
+    // And against the simulated set it is the same answer as the sentence the skill does take.
+    const a = await simRoom(); const b = await simRoom();
+    expect((await sayTo(a.agent, a.sim, "open the tv")).reply).toBe((await sayTo(b.agent, b.sim, "turn on the tv")).reply);
+    // An application whose name merely contains the word is still an application.
+    expect(appAsked("open rakuten tv")).toBe("rakuten tv");
+  });
+
   it("asks in Chinese, answers in Chinese", async () => {
     const { agent, sim } = await simRoom();
     expect((await sayTo(agent, sim, "打開 YouTube")).reply).toBe("已打開 YouTube。");
