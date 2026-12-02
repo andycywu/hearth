@@ -90,6 +90,23 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The signal read met a real set, and was wrong twice before it was right (2026-12-02).** The entry below this
+  one shipped a guess — a source is slow to lock, so wait on "no signal" and believe "signal" at once — and a
+  simulator that agreed with it. On the real television three dead ports each answered "signal present" for the
+  first 250–500 ms after the switch and "no signal" from then on; the live port answered "present" throughout.
+  The guess had the direction backwards, and would never have said anything. `pictureArrived` now believes neither
+  answer before 1.5 s (`SIGNAL_SETTLE_MS`; the set was stable by 0.8 s), then a signal at once, and "no signal"
+  only if it is still the answer at 4 s — which keeps room for a source that really is slow. Every verified input
+  switch on a set that can say now costs 1.5 s before the reply, and a dead port 4 s.
+  The second miss was ours and the simulator hid it: `withTv` copies a module's system calls from a fixed list,
+  the new read was not on it, and the scenarios asked the module directly where the CLI asks the platform — so 47
+  scenarios passed and the real set's dead port went unmentioned. The read is on the list, a test pins that it is
+  carried and bounded, and the scenarios now ask the platform.
+  Then, typed on the Pi: "switch to HDMI 1" → `verified`, "Switched to HDMI 1. Nothing is sending a picture there,
+  though."; 「切換到 HDMI 2」 → 「已切換到 HDMI 2。不過那個輸入現在沒有畫面。」; "switch to HDMI 4" (the Pi itself) →
+  "Switched to HDMI 4." and nothing more. One set, three dead ports and one live one; a source that is plugged in
+  and asleep has not been tried, and is the case the 4 s is for. 1604 tests.
+
 - **A switch to a port with nothing plugged in says so, where the set can tell (2026-12-02).** The simulated
   television had pinned it as a limit: "switch to HDMI 3" was `verified` and the screen was black, because nothing
   in the HAL read whether a port carried a signal. `SystemControl.hasSignal` is now an optional read — `false` for

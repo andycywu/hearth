@@ -295,3 +295,10 @@ this work a test sentence of ours opened an application nobody had asked for —
 nearest name, once through a table that matched part of a name; both routes are closed (CHANGELOG, 2026-12-02).
 Typed, not spoken; past under-voltage on the Pi (`0x50000`), so no timing is quoted. How the set is asked is
 withheld.
+
+**2026-12-02, later — a port with nothing plugged in is said to be so.** Typed on the Pi: "switch to HDMI 1" and
+「切換到 HDMI 2」 were each `verified` and each reply added that nothing is sending a picture there; "switch to
+HDMI 4" (the Pi's own port) was `verified` and added nothing. Before that worked, the set showed that a dead port
+answers "signal present" for the first 250–500 ms after a switch, the opposite of what had been assumed, and that
+the read was not reaching the CLI at all (CHANGELOG, same day). A source that is plugged in and asleep was not
+tried. How the set is asked is withheld.

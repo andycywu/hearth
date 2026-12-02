@@ -87,7 +87,7 @@ export async function loadTvModule(
 }
 
 const SYSTEM_KEYS: (keyof SystemControl)[] = [
-  "getVolume", "setVolume", "getMute", "setMute", "getInputSource", "setInputSource", "powerStandby",
+  "getVolume", "setVolume", "getMute", "setMute", "getInputSource", "setInputSource", "powerStandby", "hasSignal",
 ];
 
 /**

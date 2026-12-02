@@ -15,31 +15,43 @@ const set = (answers: (boolean | undefined | Error)[]) => {
         if (a instanceof Error) throw a;
         return a;
       },
-      settleMs: 900, everyMs: 300, sleep: async (ms: number) => { slept.push(ms); },
+      settleMs: 600, lockMs: 1500, everyMs: 300, sleep: async (ms: number) => { slept.push(ms); },
     },
   };
 };
 
 describe("whether a picture arrived after a switch", () => {
-  it("a source that locks a moment late is a picture, not a dead port", async () => {
-    const tv = set([false, false, true]);
-    expect(await pictureArrived(tv.read)).toBe(true);
-    expect(tv.slept).toEqual([300, 300]);
-  });
-
-  it("no signal is believed only when it is still the answer after the wait", async () => {
+  it("is not asked before the set has stopped answering for the input it left", async () => {
+    // The first real set, 2026-12-02: a dead port read "signal present" for the first 250–500 ms after the switch.
+    // Nothing is read in that time, so the early answer is never seen — here the set would have said `true` first.
     const tv = set([false]);
     expect(await pictureArrived(tv.read)).toBe(false);
-    expect(tv.slept).toEqual([300, 300, 300]);
+    expect(tv.slept[0]).toBe(600);
+  });
+
+  it("a source that locks late is a picture, not a dead port", async () => {
+    const tv = set([false, false, true]);
+    expect(await pictureArrived(tv.read)).toBe(true);
+    expect(tv.slept).toEqual([600, 300, 300]);
+  });
+
+  it("no signal is believed only when it is still the answer at the end of the wait", async () => {
+    const tv = set([false]);
+    expect(await pictureArrived(tv.read)).toBe(false);
+    expect(tv.slept).toEqual([600, 300, 300, 300]);
     expect(tv.reads()).toBe(4);
   });
 
-  it("a set that cannot say, or cannot be asked, ends the wait at once and claims nothing", async () => {
-    const blind = set([undefined]);
-    expect(await pictureArrived(blind.read)).toBeUndefined();
-    expect(blind.slept).toEqual([]);
-    const dark = set([false, new Error("no route")]);
-    expect(await pictureArrived(dark.read)).toBeUndefined();
+  it("a signal after the settle is believed at once", async () => {
+    const tv = set([true]);
+    expect(await pictureArrived(tv.read)).toBe(true);
+    expect(tv.slept).toEqual([600]);
+    expect(tv.reads()).toBe(1);
+  });
+
+  it("a set that cannot say, or cannot be asked, claims nothing", async () => {
+    expect(await pictureArrived(set([undefined]).read)).toBeUndefined();
+    expect(await pictureArrived(set([false, new Error("no route")]).read)).toBeUndefined();
   });
 });
 
@@ -50,7 +62,7 @@ describe("a switch to a port with nothing plugged in, against the simulated set"
     const en = await sayTo(agent, sim, "switch to hdmi 3");
     expect(en.statuses).toEqual(["verified"]);
     expect(en.reply).toBe("Switched to HDMI 3. Nothing is sending a picture there, though.");
-    expect(en.record[1]).toBe("· the set reports no signal on that input (read after the switch; the switch itself stands)");
+    expect(en.record[1]).toBe("the set reports no signal on that input (read after the switch; the switch itself stands)");
     expect(en.sent).toContain("hasSignal");
 
     const other = await simRoom();

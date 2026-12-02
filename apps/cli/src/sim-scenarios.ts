@@ -78,8 +78,15 @@ export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number
   });
   verifyAppLaunches(agent.capabilities);
   await agent.probeCapabilities();
+  platforms.set(sim, platform);
   return { agent, sim, platform };
 }
+
+/**
+ * The platform each simulated set was wrapped in. A sentence asks the platform, as the CLI does, and not the module
+ * behind it: asking the module directly once let a read the platform did not carry pass every scenario (2026-12-02).
+ */
+const platforms = new WeakMap<SimTv, PlatformProvider>();
 
 /** One sentence to an agent, and what came of it. A turn that throws is a reply, not a crash: that is how the CLI treats it. */
 export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimRun> {
@@ -88,8 +95,9 @@ export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimR
   let reply: string;
   let record: string[] = [];
   try {
-    const hasSignal = sim.tv.system?.hasSignal;
-    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS), ...(hasSignal ? { picture: { hasSignal, settleMs: 0 } } : {}) });
+    const system = platforms.get(sim)?.system;
+    const hasSignal = system?.hasSignal ? () => system.hasSignal!() : undefined;
+    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS), ...(hasSignal ? { picture: { hasSignal, settleMs: 0, lockMs: 0 } } : {}) });
     reply = turn.text; record = turn.record;
   } catch (err) {
     reply = `That didn't work: ${err instanceof Error ? err.message : String(err)}`;

@@ -48,6 +48,17 @@ describe("withTv", () => {
     expect(await platform.system.getMute()).toBe(true);
   });
 
+  it("carries the module's word on whether an input has a picture, bounded like the rest — and invents none", async () => {
+    // Missed once: the simulator's scenarios asked the module directly, the real path asks the platform, and the
+    // platform did not carry the new read. On the real set (2026-12-02) a dead port was therefore never mentioned.
+    const box = createWebAdapter();
+    const platform = withTv(box, { system: { hasSignal: async () => false } });
+    expect(await platform.system.hasSignal?.()).toBe(false);
+    expect(withTv(box, { system: {} }).system.hasSignal).toBeUndefined();
+    const slow = withTv(box, { system: { hasSignal: () => new Promise<boolean>(() => {}) } }, { timeoutMs: 30 });
+    await expect(slow.system.hasSignal?.()).rejects.toThrow("the television did not answer hasSignal within 30 ms");
+  });
+
   it("puts the TV's picture in the display slot, and keeps the box's when the module has none", async () => {
     const box = createWebAdapter();
     const { tv, calls } = farTv();
