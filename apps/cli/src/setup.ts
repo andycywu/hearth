@@ -192,6 +192,15 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     ? { what: "Status ring", ok: true, detail: "/dev/spidev0.1 exists (a ReSpeaker array's APA102 ring)" }
     : { what: "Status ring", ok: "partial", detail: "no /dev/spidev0.1 — fine unless this box has a ReSpeaker array" });
 
+  // --- where television comes from -------------------------------------------
+  // The one fact about the household this box cannot find by looking at itself. Without it "I want to watch TV"
+  // has nowhere to put the set back to.
+  const watchSource = opts.watchSource ?? previous.watchSource;
+  findings.push(watchSource
+    ? { what: "Television", ok: true, detail: `comes in on ${watchSource.replace(/^hdmi(\d)$/, "HDMI $1")} — "I want to watch TV" and "the TV isn't working" put the set back there` }
+    : { what: "Television", ok: "partial", detail: "nobody has said which input television comes in on",
+        fix: "Put the set on the picture you normally watch and tell Hearth \"remember this is where we watch TV\" (「記住這是看電視的地方」) — or re-run setup with `--watch-source hdmi1`, the port the set-top box is plugged into." });
+
   // --- what the next `hearth` will do -----------------------------------------
 
   // The wake-word detector. Remembered with its model path in config.json — like the voice, and for the same reason: a re-run
@@ -231,6 +240,7 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     // to discover.
     ...(heard.capture && asr && !keyMissing && (!local || localReady) ? { wakeWord: opts.wakeWord ?? previous.wakeWord ?? "hearth" } : {}),
     ...(opts.modelpilot ? { modelpilot: opts.modelpilot } : {}),
+    ...(watchSource ? { watchSource } : {}),
     ...(opts.ttsService ? { tts: opts.ttsService } : {}),
     // Measured numbers for this room and this HAT: set once from a session like 2026-11-10's, applied at every start.
     ...(opts.micGain !== undefined ? { micGain: opts.micGain } : {}),

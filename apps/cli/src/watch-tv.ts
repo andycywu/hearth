@@ -28,6 +28,8 @@ import { withoutWakeResidue } from "./status-question.js";
 /** Below this the set is as good as muted; it is raised to `WATCH_VOLUME`. */
 export const QUIET_BELOW = 5;
 export const WATCH_VOLUME = 15;
+/** How long after a "muted" read it is asked again before being believed. */
+export const MUTE_CONFIRM_MS = 1_500;
 
 const WATCH: RegExp[] = [
   /^(?:我)?(?:想要|想|要)?看(?:電視|电视|第四台|有線電視|有线电视|機上盒|机顶盒|mod)$/,
@@ -45,11 +47,74 @@ const BROKEN: RegExp[] = [
 ];
 
 /** `watch`: asked to watch; `broken`: said it is not working. Either way the whole utterance, and nothing longer. */
+const normal = (text: string): string =>
+  withoutWakeResidue(text.toLowerCase().replace(/[’`]/g, "'").replace(/[?？!！。.,，、「」"]/g, " ").replace(/\s+/g, " ").trim()).replace(/ (?=[一-鿿])|(?<=[一-鿿]) /g, "");
+
 export function watchAsked(text: string): "watch" | "broken" | undefined {
-  const said = withoutWakeResidue(text.toLowerCase().replace(/[’`]/g, "'").replace(/[?？!！。.,，、]/g, " ").replace(/\s+/g, " ").trim()).replace(/ (?=[一-鿿])|(?<=[一-鿿]) /g, "");
+  const said = normal(text);
   if (WATCH.some((p) => p.test(said))) return "watch";
   if (BROKEN.some((p) => p.test(said))) return "broken";
   return undefined;
+}
+
+const REMEMBER: RegExp[] = [
+  /^(?:請|请)?(?:幫我|帮我)?(?:記住|记住|記得|记得)(?:現在|现在)?(?:這裡|这里|這邊|这边|這個|这个|這)?(?:就)?是(?:我們|我们)?看(?:電視|电视|第四台)的(?:地方|畫面|画面|輸入|输入)?$/,
+  /^(?:以後|以后)?看(?:電視|电视|第四台)(?:就)?(?:是|用|在)(?:這裡|这里|這邊|这边|這個|这个)$/,
+  /^(?:please )?remember (?:that )?this is (?:where|how) (?:we|i|they) watch (?:the )?(?:tv|television)$/,
+  /^(?:please )?remember this (?:input )?(?:is|as|for) (?:the )?(?:tv|television)(?: input)?$/,
+  /^this is (?:the )?(?:tv|television) input$/,
+];
+
+/** "Remember this is where we watch TV": said once, by whoever sets the box up, with the set showing television. */
+export function rememberAsked(text: string): boolean {
+  return REMEMBER.some((p) => p.test(normal(text)));
+}
+
+/**
+ * Learn where television comes from by looking at the set, not by asking for a port name.
+ *
+ * The person setting this up — a grown child, in an afternoon at their parents' — knows which picture is
+ * "television" and may not know it is HDMI 2. So they put the set on it and say so, and the input is read from the
+ * set. An application is not an input and a read that did not answer is not a fact; in both cases nothing is
+ * remembered and the reply says what to do.
+ */
+export async function rememberTelevision(
+  agent: Agent, remember: (source: string) => Promise<void>, language: ReplyLanguage,
+): Promise<WatchAnswer> {
+  const say = (z: string, e: string): string => (language === "zh" ? z : e);
+  let answered = false;
+  const off = agent.events.on("tool:result", ({ result }) => {
+    const r = result as { ok?: unknown; error?: unknown } | null | undefined;
+    answered = r !== null && typeof r === "object" && r.ok !== false && r.error === undefined;
+  });
+  try { await agent.observe("tv.input.get_source"); } catch { answered = false; } finally { off(); }
+  const source = answered ? agent.world.get(W.tvInput)?.value : undefined;
+  if (typeof source !== "string") {
+    return { text: say("我現在讀不到電視在哪個輸入，所以沒有記。請等一下再說一次。", "I couldn't read which input the television is on, so I remembered nothing. Ask me again in a moment."), retry: false, record: [] };
+  }
+  if (!/^(?:hdmi\d|tv|av|component)$/.test(source)) {
+    return {
+      text: say("電視現在是應用程式的畫面，不是看電視的地方，所以沒有記。請先轉到平常看電視的畫面，再跟我說一次。",
+        "The television is showing an app, not television, so I remembered nothing. Put it on the picture you normally watch, then tell me again."),
+      retry: false, record: [],
+    };
+  }
+  try { await remember(source); } catch (err) {
+    return { text: say("我沒有辦法把它記下來。", "I couldn't save that.") , retry: false, record: [`watch source not saved: ${err instanceof Error ? err.message : String(err)}`] };
+  }
+  const where = sourceName(source);
+  return {
+    text: say(`記住了：看電視是 ${where}。以後說「我要看電視」或「電視不能看了」，我就把電視轉回這裡。`,
+      `Remembered: television is ${where}. Say "I want to watch TV" or "the TV isn't working" and I'll put the set back here.`),
+    retry: false, record: [`watch source = ${source} (read from the set, saved)`],
+  };
+}
+
+/** Asked to watch, and nobody has said where television comes from: say how to tell it, in one step. */
+export function sayNotSetUp(language: ReplyLanguage): string {
+  return language === "zh"
+    ? "我還不知道這個家的電視節目是從哪裡來的。請先把電視轉到平常看電視的畫面，然後跟我說「記住這是看電視的地方」。"
+    : "I don't know yet where television comes from in this house. Put the set on the picture you normally watch, then tell me \"remember this is where we watch TV\".";
 }
 
 const sourceName = (source: unknown): string => String(source).replace(/^hdmi(\d)$/i, "HDMI $1");
@@ -60,6 +125,9 @@ export interface WatchSetup {
   /** The input television comes from in this household, as the HAL names it: `hdmi1`. */
   source: string;
   picture?: PictureRead;
+  /** The wait before a "muted" read is asked again; `MUTE_CONFIRM_MS` unless given. */
+  confirmMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface WatchAnswer { text: string; retry: boolean; record: string[] }
@@ -78,6 +146,16 @@ export async function restoreTelevision(
     try { await agent.observe(id); } catch { /* a read that cannot be made is a thing not known */ }
   }
   const known = (path: string): unknown => agent.world.get(path)?.value;
+  // "Muted" is asked twice, so that one wrong read does not unmute a set and tell the person it had been muted.
+  // What this does not cover, seen on the first real set (2026-12-02): some seconds after an application was
+  // started from an HDMI input the set's mute read true, was still true 1.5 s later, and was false again within
+  // half a minute with nothing sent by us. Asked in that window the box unmutes and says "it was muted" — which is
+  // what the set said, twice. Why the set says so is not known.
+  if (known(W.tvMuted) === true && !run.signal?.aborted) {
+    const wait = setup.confirmMs ?? MUTE_CONFIRM_MS;
+    if (wait > 0) await (setup.sleep ?? ((ms: number) => new Promise<void>((done) => setTimeout(done, ms))))(wait);
+    try { await agent.observe("tv.audio.get_mute"); } catch { /* still not known */ }
+  }
   const before = { power: known(W.device("tv", "power")), input: known(W.tvInput), muted: known(W.tvMuted), volume: known(W.tvVolume) };
 
   const canWake = has("tv.power.on");
@@ -132,7 +210,13 @@ export async function restoreTelevision(
       ? say(`電視剛才在${/^[A-Za-z]/.test(was) ? ` ${was}` : was}，已經切回 ${where}。`, `It was on ${was}; it is back on ${where}.`)
       : say(`已經切回 ${where}。`, `It is back on ${where}.`));
   }
-  if (took("tv.audio.set_mute")) lines.push(say("電視本來是靜音，聲音已經打開。", "It was muted; the sound is back on."));
+  // "It was muted" is said only when it was read as muted. A set whose mute could not be read is unmuted to be
+  // sure, and that is said as what it is.
+  if (took("tv.audio.set_mute")) {
+    lines.push(before.muted === true
+      ? say("電視本來是靜音，聲音已經打開。", "It was muted; the sound is back on.")
+      : say("聲音已經確認是打開的。", "The sound is confirmed on."));
+  }
 
   // Volume 0 is mute by another name. Raised as its own small goal, so it is asked about, sent and read back.
   if (typeof before.volume === "number" && before.volume < QUIET_BELOW && !run.signal?.aborted) {

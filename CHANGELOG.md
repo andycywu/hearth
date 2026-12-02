@@ -90,6 +90,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Where television comes from is learned by showing the set, not by naming a port (2026-12-02).** The watch
+  feature needed one fact about the household and took it as a flag, which is a thing the person setting up a
+  parent's box should never have to find: they know which picture is "television" and may not know it is HDMI 2.
+  So they put the set on it and say 「記住這是看電視的地方」 / "remember this is where we watch TV"; the input is
+  read from the set, saved to the config, and used from that sentence on. An application is not an input and a
+  read that did not answer is not a fact — in both cases nothing is remembered and the reply says what to do
+  (what the box believed a moment ago is not used; the read that counts is this one). Asked to watch before anyone
+  has said, the box no longer passes the sentence on: it says how to tell it, in one step. `hearth setup` shows a
+  Television row either way and still takes `--watch-source hdmi1`; a re-run that does not mention it keeps it.
+  On the Pi against the real set, on a copy of the config: asked to watch first → told how; told to remember with
+  YouTube in front → refused, with the reason; on HDMI 4 → 「記住了：看電視是 HDMI 4。」; then, in a new process and
+  with no flag, 「電視不能看了」 from YouTube put it back.
+  One thing the real set showed that is not solved: some seconds after an application is started from an HDMI
+  input the set's mute reads true — still true 1.5 s later — and is false again within half a minute with nothing
+  sent by us; its volume also moved by one step in the same run. Asked in that window the box unmutes and says it
+  was muted, which is what the set said. A "muted" read is now asked twice so that a single wrong read does
+  nothing, and "it was muted" is said only when it was read so; the longer case stands, cause unknown. 1624 tests.
+
 - **「電視不能看了」 — the first feature built for the person the product is for (2026-12-02).** The owner decided
   the same day that Hearth is to be something an ordinary household buys, and that the first household is a
   parent's: a box bought by their children (PRODUCT_PLAN, "Revisited 2026-12-02"). What goes wrong in that living

@@ -40,7 +40,7 @@ import { answerTurn, listenForever, outcomeShown, showOutcomes } from "./voice-l
 import { createQuestions } from "./spoken-confirm.js";
 import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turnLogDir, watchTurn, type TurnRecord } from "./turn-log.js";
 import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
-import { configAsEnv, loadConfig } from "./config.js";
+import { configAsEnv, loadConfig, saveConfig } from "./config.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 
 const VERSION = "0.3.0";
@@ -311,6 +311,13 @@ async function main(): Promise<number> {
   // Same as the TV hosts: find out what this machine can actually do before
   // offering it. On Linux with no audio backend that is the difference between
   // "I can set volume" and being able to.
+  // Where television comes from in this household: from the flag, the environment or the config — or learned in
+  // this run from the set itself ("remember this is where we watch TV"), kept in the config for the next one.
+  let watchSource = opts.watchSource;
+  const rememberWatchSource = async (source: string): Promise<void> => {
+    await saveConfig({ ...(await loadConfig()), watchSource: source });
+    watchSource = source;
+  };
   verifyAppLaunches(agent.capabilities);   // a launched application is read back, where the set can say which is in front
   const capabilities = await agent.probeCapabilities();
   if (!opts.quiet && !opts.json) {
@@ -428,7 +435,7 @@ async function main(): Promise<number> {
       try {
         const result = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
-          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(opts.watchSource ? { watchSource: opts.watchSource } : {}), ...(platform.system.hasSignal ? { picture: { hasSignal: () => platform.system.hasSignal!() } } : {}) });
+          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(watchSource ? { watchSource } : {}), rememberWatchSource, ...(platform.system.hasSignal ? { picture: { hasSignal: () => platform.system.hasSignal!() } } : {}) });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);

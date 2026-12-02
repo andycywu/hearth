@@ -240,6 +240,41 @@ describe("hearth setup", () => {
   });
 });
 
+describe("where television comes from, in setup", () => {
+  const deps = (p: { configPath: string; unitPath: string }) => ({
+    ...p, ...probeOk, run: piRunner, readFile: async (f: string) => PI_FILES[f] ?? Promise.reject(new Error("ENOENT")),
+    exists: async (f: string) => f === "/dev/cec0", nodeVersion: "v26.8.2", nodePath: "/n", cliPath: "/c", env: {},
+  });
+
+  it("says nobody has told it, and how to — by showing the set, or by naming the port", async () => {
+    const p = await paths(); const { out, sink } = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup"]), sink, deps(p));
+    const page = out.join("");
+    expect(page).toMatch(/~ Television\s+nobody has said which input television comes in on/);
+    expect(page).toContain("remember this is where we watch TV");
+    expect(page).toContain("--watch-source hdmi1");
+    expect((await loadConfig(p.configPath)).watchSource).toBeUndefined();
+  });
+
+  it("--watch-source is remembered, reaches the next run as a setting, and survives a re-run that does not mention it", async () => {
+    const p = await paths(); const { out, sink } = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--watch-source", "HDMI 2"]), sink, deps(p));
+    expect(out.join("")).toMatch(/✓ Television\s+comes in on HDMI 2/);
+    expect((await loadConfig(p.configPath)).watchSource).toBe("hdmi2");
+    expect(configAsEnv(await loadConfig(p.configPath)).HEARTH_WATCH_SOURCE).toBe("hdmi2");
+    expect(parseArgs([], { HEARTH_WATCH_SOURCE: "hdmi2" }).watchSource).toBe("hdmi2");
+
+    await runSetup(parseArgs(["--platform", "linux", "setup"]), (await io()).sink, deps(p));
+    expect((await loadConfig(p.configPath)).watchSource).toBe("hdmi2");
+  });
+
+  it("something that is not an input is a warning and no setting", () => {
+    const opts = parseArgs(["--watch-source", "the living room"]);
+    expect(opts.watchSource).toBeUndefined();
+    expect(opts.warnings.join(" ")).toContain("not an input");
+  });
+});
+
 describe("the systemd unit", () => {
   it("pins Node's absolute path, because a service has no .profile", () => {
     const unit = systemdUnit({ node: "/home/pi/.local/node/bin/node", cli: "/home/pi/hearth/apps/cli/dist/main.js", voice: true, leds: false });

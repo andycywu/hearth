@@ -14,7 +14,7 @@ import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js"
 import { answerStatus, statusAsked } from "./status-question.js";
 import { appAsked, launchFound, lookUpApp, sayNoSuchApp, televisionItself } from "./app-launch.js";
 import { NO_SIGNAL_RECORD, pictureArrived, sayNoSignal, switchedTo, type PictureRead } from "./input-signal.js";
-import { restoreTelevision, watchAsked } from "./watch-tv.js";
+import { rememberAsked, rememberTelevision, restoreTelevision, sayNotSetUp, watchAsked } from "./watch-tv.js";
 import type { AppControl } from "@hearthkit/platform-api";
 
 export interface ListenOptions {
@@ -106,6 +106,10 @@ export async function answerTurn(
     picture?: PictureRead;
     /** Where television comes from in this household. Given, "I want to watch TV" and "the TV isn't working" put the set back there (watch-tv.ts). */
     watchSource?: string;
+    /** Test seam: the wait before a "muted" read is asked again (watch-tv.ts). */
+    watchConfirmMs?: number;
+    /** Save where television comes from. Given, "remember this is where we watch TV" reads the set and saves it, and asking to watch before that says how. */
+    rememberWatchSource?: (source: string) => Promise<void>;
   } = {},
 ): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
   const run = opts.signal ? { signal: opts.signal } : {};
@@ -117,8 +121,14 @@ export async function answerTurn(
   }
   // 「電視不能看了」: not a command and not a question — the set is put back where television comes from, and what
   // was wrong is said. Only where the household has said where that is.
+  if (opts.rememberWatchSource && rememberAsked(text) && !opts.signal?.aborted) {
+    return rememberTelevision(agent, opts.rememberWatchSource, opts.language ?? replyLanguage(text));
+  }
+  if (!opts.watchSource && opts.rememberWatchSource && watchAsked(text)) {
+    return { text: sayNotSetUp(opts.language ?? replyLanguage(text)), retry: false, record: [] };
+  }
   if (opts.watchSource && watchAsked(text) && !opts.signal?.aborted) {
-    return restoreTelevision(agent, { source: opts.watchSource, ...(opts.picture ? { picture: opts.picture } : {}) }, opts.language ?? replyLanguage(text), run);
+    return restoreTelevision(agent, { source: opts.watchSource, ...(opts.picture ? { picture: opts.picture } : {}), ...(opts.watchConfirmMs !== undefined ? { confirmMs: opts.watchConfirmMs } : {}) }, opts.language ?? replyLanguage(text), run);
   }
   // "Open Netflix": a plan when the set has exactly that application. A sentence a skill takes is the skill's and
   // the set is not even asked — 「打開電視」 is power, and so is "open the tv" on a set that lists a "Something TV"

@@ -82,7 +82,8 @@ product.
 What that household needs, and where each stands:
 
 - "I want to watch TV" / 「電視不能看了」 puts the set back and says what was wrong — built 2026-12-02 (`watch-tv.ts`),
-  tried on one set with no set-top box.
+  tried on one set with no set-top box. Where television comes from is told by showing the set and saying
+  「記住這是看電視的地方」; nobody names a port.
 - The set-top box itself: on a production television the only roads are HDMI-CEC and infrared, and the box that
   carries television in most of these homes takes infrared only. There is no infrared here yet, and an infrared
   command cannot be read back — how that is said honestly is not settled.

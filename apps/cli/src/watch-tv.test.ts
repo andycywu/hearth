@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sayTo, simRoom } from "./sim-scenarios.js";
 import type { SimFaults, SimState } from "./sim-tv.js";
-import { watchAsked } from "./watch-tv.js";
+import { rememberAsked, watchAsked } from "./watch-tv.js";
 
 /** A household whose television comes in on HDMI 1, and one sentence said to a set in some state. */
 const HOME = { watchSource: "hdmi1" };
@@ -52,6 +52,13 @@ describe("put the set back where television comes from, and say what was wrong",
     expect(silent.state.volume).toBe(15);
   });
 
+  it("a mute flag that reads true once and false a moment later is not a muted set: nothing is sent and nothing is said about it", async () => {
+    // One wrong read. (The real set's mute after an application starts lasts longer than this covers; see watch-tv.ts.)
+    const run = await said("我要看電視", { input: "hdmi3" }, { lieOnce: { getMute: true } });
+    expect(run.sent.filter((c) => c.startsWith("setMute"))).toEqual([]);
+    expect(run.reply).toBe("電視剛才在 HDMI 3，已經切回 HDMI 1。現在有畫面了。");
+  });
+
   it("several things at once are each done, read back and said", async () => {
     const run = await said("小爐電視不能看了", { input: "hdmi2", muted: true, volume: 2 });
     expect(run.statuses).toEqual(["verified", "verified", "verified"]);
@@ -97,5 +104,54 @@ describe("put the set back where television comes from, and say what was wrong",
     const run = await sayTo(agent, sim, "我要看電視");
     expect(run.sent.filter((c) => c.startsWith("set"))).toEqual([]);
     expect(run.state.input).toBe("hdmi3");
+  });
+});
+
+describe("telling the box where television comes from, by showing it", () => {
+  it("takes the sentence of whoever is setting it up", () => {
+    for (const s of ["記住這是看電視的地方", "記住現在這個是看電視的", "請幫我記住這裡是看電視的地方", "以後看電視就是這裡", "小爐，記住這是看電視的地方。",
+      "Remember this is where we watch TV", "remember this input is the tv", "this is the tv input"]) {
+      expect(rememberAsked(s), s).toBe(true);
+    }
+    for (const s of ["記住", "我要看電視", "記住我喜歡看電視", "remember to watch tv", "this is the tv"]) expect(rememberAsked(s), s).toBe(false);
+  });
+
+  it("reads the input from the set and saves that — nobody has to know it is HDMI 2", async () => {
+    const saved: string[] = [];
+    const home: { watchSource?: string; rememberWatchSource: (s: string) => Promise<void> } = { rememberWatchSource: async (s) => { saved.push(s); home.watchSource = s; } };
+    const { agent, sim } = await simRoom({ start: { input: "hdmi2" } });
+    const told = await sayTo(agent, sim, "記住這是看電視的地方", home);
+    expect(saved).toEqual(["hdmi2"]);
+    expect(told.reply).toBe("記住了：看電視是 HDMI 2。以後說「我要看電視」或「電視不能看了」，我就把電視轉回這裡。");
+    expect(told.sent).toEqual(["getInputSource"]);
+
+    // And from then on the parent's sentence has somewhere to go back to.
+    await sayTo(agent, sim, "switch to hdmi 4", home);
+    expect((await sayTo(agent, sim, "電視不能看了", home)).reply).toBe("電視剛才在 HDMI 4，已經切回 HDMI 2。現在有畫面了。");
+  });
+
+  it("remembers nothing when the set cannot be read", async () => {
+    const saved: string[] = [];
+    const { agent, sim } = await simRoom();
+    // The box read HDMI 1 a moment ago and still believes it. The read that matters is this one, and it fails.
+    sim.arm({ fail: { getInputSource: "no route" } });
+    const told = await sayTo(agent, sim, "remember this is where we watch TV", { rememberWatchSource: async (s) => { saved.push(s); } });
+    expect(saved).toEqual([]);
+    expect(told.reply).toBe("I couldn't read which input the television is on, so I remembered nothing. Ask me again in a moment.");
+  });
+
+  it("a write that fails is said, and nothing is claimed", async () => {
+    const { agent, sim } = await simRoom();
+    const told = await sayTo(agent, sim, "記住這是看電視的地方", { rememberWatchSource: async () => { throw new Error("disk full"); } });
+    expect(told.reply).toBe("我沒有辦法把它記下來。");
+    expect(told.record).toEqual(["watch source not saved: disk full"]);
+  });
+
+  it("asked to watch before anyone has said: it says how to tell it, in one step, and touches nothing", async () => {
+    const { agent, sim } = await simRoom({ start: { input: "hdmi3" } });
+    const run = await sayTo(agent, sim, "我要看電視", { rememberWatchSource: async () => {} });
+    expect(run.reply).toBe("我還不知道這個家的電視節目是從哪裡來的。請先把電視轉到平常看電視的畫面，然後跟我說「記住這是看電視的地方」。");
+    expect(run.sent).toEqual([]);
+    expect((await sayTo(agent, sim, "the tv is not working", { rememberWatchSource: async () => {} })).reply).toMatch(/^I don't know yet where television comes from in this house\./);
   });
 });
