@@ -12,6 +12,7 @@
  *
  * No model is used. What is measured is what the box does by itself.
  */
+import type { Phones } from "./family.js";
 import { Agent } from "@hearthkit/core";
 import { createWebAdapter } from "@hearthkit/adapter-web";
 import { createCecTransport, createMockCecBus, MOCK_LIVING_ROOM } from "@hearthkit/adapter-cec";
@@ -89,7 +90,7 @@ export async function simRoom(o: { start?: Partial<SimState>; timeoutMs?: number
 const platforms = new WeakMap<SimTv, PlatformProvider>();
 
 /** One sentence to an agent, and what came of it. A turn that throws is a reply, not a crash: that is how the CLI treats it. */
-export async function sayTo(agent: Agent, sim: SimTv, say: string, household: { watchSource?: string; rememberWatchSource?: (source: string) => Promise<void> } = {}): Promise<SimRun> {
+export async function sayTo(agent: Agent, sim: SimTv, say: string, household: { watchSource?: string; rememberWatchSource?: (source: string) => Promise<void>; phones?: Phones } = {}): Promise<SimRun> {
   const from = sim.sent.length;
   const began = Date.now();
   let reply: string;

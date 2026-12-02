@@ -41,6 +41,10 @@ import { createQuestions } from "./spoken-confirm.js";
 import { createTurnLog, forgetTurns, outcomesOf, readTurns, summarizeTurns, turnLogDir, watchTurn, type TurnRecord } from "./turn-log.js";
 import { createSession, languageOfReply, notCaught, replyInstruction, SESSION_IDLE_MS, withReplyLanguage } from "./session.js";
 import { configAsEnv, loadConfig, saveConfig } from "./config.js";
+import { networkInterfaces } from "node:os";
+import { createFamily, createFamilyServer, FAMILY_PORT, fileFamilyStore, readFamilyState, sayRemoteFix, type FamilyServer, type Phones } from "./family.js";
+import { restoreTelevision, sayNotSetUp, watchAsked } from "./watch-tv.js";
+import type { ReplyLanguage } from "./say-outcome.js";
 import { loadTvModule, voiceTeller, withTv, type TvModule, type VoiceEvent } from "./tv-module.js";
 
 const VERSION = "0.3.0";
@@ -291,6 +295,13 @@ async function main(): Promise<number> {
   }
 
   const askTerminal = confirmer(opts);
+  // The family page's button is its own consent, for the one plan it starts: back to where television comes from,
+  // awake and audible (watch-tv.ts) — nothing a phone sends chooses a step. Whoever pressed it was let in from this
+  // room and is named aloud in it. Without this a box not started with --yes would decline every press, there
+  // being nobody at the terminal to ask (seen on the first try, 2026-12-02). True only while that plan runs.
+  let pressedOnAPhone = false;
+  // Looking, for a phone that has the page open, is every few seconds: it is not written to the terminal.
+  let lookingForAPhone = false;
 
   const agent = new Agent({
     platform,
@@ -301,7 +312,7 @@ async function main(): Promise<number> {
       ? withReplyLanguage(routerChatClient(modelPilot.chat, { stream: opts.streamSpeech && opts.voice }), () => replyInstruction(session))
       : createNoModelPilotClient(),
     ...(modelPilot ? { planner: modelPilot.wiring.factory, llmPlanning: true } : {}),
-    confirm: async (req) => (opts.yes ? true : questions.confirm(req) ?? askTerminal(req)),
+    confirm: async (req) => (opts.yes || pressedOnAPhone ? true : questions.confirm(req) ?? askTerminal(req)),
   });
 
   // A new session is a new conversation: what the last person said, and the language they said it in, is not carried
@@ -327,6 +338,7 @@ async function main(): Promise<number> {
 
   if (!opts.quiet && !opts.json) {
     agent.events.on("tool:call", ({ name, args }) => {
+      if (lookingForAPhone) return;
       stderr.write(`  · ${name}(${compactArgs(args)})\n`);
     });
   }
@@ -375,7 +387,76 @@ async function main(): Promise<number> {
 
   let failures = 0;
   const voice = platform.has("voice") ? platform.voice : undefined;
-  const handle = async (said: string, from?: { spoken: true }): Promise<void> => {
+  const picture = platform.system.hasSignal ? { hasSignal: () => platform.system.hasSignal!() } : undefined;
+
+  // One thing at a time is said to the set. A sentence in the room and a button on a phone are both turns, and a
+  // turn is a plan, its steps and their read-backs: two of them interleaved would each read the other's half-made
+  // state as the set's. Whoever comes second waits.
+  let queue: Promise<unknown> = Promise.resolve();
+  const oneAtATime = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.then(work, work);
+    queue = next.catch(() => {});
+    return next;
+  };
+
+  // The family page (family.ts): on the home network, for a phone paired in this room. The language of what it is
+  // told, and of what is said aloud here when its button is pressed, is the room's — the last one spoken to the box.
+  let roomLanguage: ReplyLanguage = opts.languages?.[0]?.toLowerCase().startsWith("zh") ? "zh" : "en";
+  const family = createFamily({ store: fileFamilyStore() });
+  let familyServer: FamilyServer | undefined;
+  let familyAddress: string | undefined;
+  if (opts.familyPage) {
+    const server = createFamilyServer({
+      family,
+      state: () => oneAtATime(async () => {
+        lookingForAPhone = true;
+        try { return await readFamilyState(agent, { watchSource, hasSignal: picture?.hasSignal }, roomLanguage); } finally { lookingForAPhone = false; }
+      }),
+      // The answer goes back to the phone as soon as the set has been read back; saying it in the room follows,
+      // still inside the turn, so the next sentence heard is not the box's own.
+      fix: (member) => new Promise((resolve, reject) => {
+        void oneAtATime(async () => {
+          try {
+            const language = roomLanguage;
+            let result: { text: string; record: string[] };
+            pressedOnAPhone = true;
+            try {
+              result = watchSource
+                ? await restoreTelevision(agent, { source: watchSource, ...(picture ? { picture } : {}) }, language)
+                : { text: sayNotSetUp(language), record: [] };
+            } finally { pressedOnAPhone = false; }
+            if (!opts.quiet && !opts.json) {
+              stderr.write(`hearth: family page — ${member.name} pressed "fix the television"\n`);
+              for (const line of result.record) stderr.write(`  = ${line}\n`);
+            }
+            await family.note({ by: member.name, text: result.text });
+            resolve({ text: result.text });
+            const aloud = sayRemoteFix(member.name, result.text, language);
+            if (!opts.json) stdout.write(aloud + "\n");
+            await Promise.resolve(tv?.onTurn?.("", aloud)).catch(() => {});
+            if (voice && !stopping) await Promise.resolve(voice.speak(aloud)).catch(() => {});
+          } catch (err) { reject(err instanceof Error ? err : new Error(String(err))); }
+        });
+      }),
+    });
+    const port = opts.familyPort ?? FAMILY_PORT;
+    try {
+      await server.listen(port);
+      familyServer = server;
+      const lan = Object.values(networkInterfaces()).flat().find((a) => a && a.family === "IPv4" && !a.internal)?.address;
+      familyAddress = lan ? `http://${lan}:${port}` : undefined;
+      if (!opts.quiet && !opts.json) stderr.write(`hearth: family page on ${familyAddress ?? `port ${port}`} (home network only; a phone is let in by "pair a phone")\n`);
+    } catch (err) {
+      // Another hearth on this box already has the port — a one-shot command beside the running service, most often.
+      if (!opts.quiet && !opts.json) stderr.write(`hearth: family page not served from this run: ${err instanceof Error ? err.message : String(err)}\n`);
+    }
+  }
+  const phones: Phones = {
+    begin: () => (familyServer ? { ...family.begin(), ...(familyAddress ? { address: familyAddress } : {}) } : undefined),
+    forgetAll: () => family.forgetAll(),
+  };
+
+  const takeTurn = async (said: string, from?: { spoken: true }): Promise<void> => {
     // A "yes" to a waiting question becomes the sentence the question was about, with the consent it asked for; a
     // "no" is answered here and now; anything else is a new sentence and the question lapses.
     if (session.touch(from?.spoken ? "spoken" : "typed")) startFresh?.();
@@ -401,6 +482,7 @@ async function main(): Promise<number> {
     const mishearing = turn.reply === undefined && session.heard(said, { language: lastHeard?.language }) === "foreign" && from?.spoken === true;
     const fixed = turn.reply ?? (mishearing ? notCaught(session) : undefined);
     const spokenIn = session.language()?.toLowerCase().startsWith("zh") ? "zh" as const : session.language()?.toLowerCase().startsWith("en") ? "en" as const : undefined;
+    if (spokenIn) roomLanguage = spokenIn;
     lastHeard = undefined;
     let asking = false;
     turnAbort = new AbortController();
@@ -435,7 +517,7 @@ async function main(): Promise<number> {
       try {
         const result = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
-          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(watchSource ? { watchSource } : {}), rememberWatchSource, ...(platform.system.hasSignal ? { picture: { hasSignal: () => platform.system.hasSignal!() } } : {}) });
+          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(watchSource ? { watchSource } : {}), rememberWatchSource, phones, ...(picture ? { picture } : {}) });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);
@@ -447,6 +529,9 @@ async function main(): Promise<number> {
         record.ms.answer = Date.now() - began;
         record.heard = command;
         record.reply = output;
+        // What the family page shows of the room's own turns: the ones about television not being watchable, and
+        // only those. What else is said to this box is nobody's on a phone.
+        if (familyServer && fixed === undefined && watchAsked(command)) await family.note({ by: null, text: output });
         if (result.record.length) { record.steps = result.record; record.outcomes = outcomesOf(result.record); }
         if (asking) record.asked = true;
       } finally { off?.(); }
@@ -500,6 +585,7 @@ async function main(): Promise<number> {
       if (!from?.spoken && spoken && ring) await ring.show("listening").catch(() => {});
     }
   };
+  const handle = (said: string, from?: { spoken: true }): Promise<void> => oneAtATime(() => takeTurn(said, from));
 
   // The microphone is a second source of the same commands, not a second agent:
   // a spoken "make it louder" continues the conversation a typed one started,
@@ -540,6 +626,7 @@ async function main(): Promise<number> {
   // the turn itself had ended in fourteen milliseconds (2026-12-01). The line it would have logged is the cost.
   if (!stopping) await modelPilot?.wiring.settled().catch(() => {});
   await spoken?.stop();
+  await familyServer?.close();
   await local?.stop();            // waits for the model server to be shut down, or it outlives us
   await ring?.off();
   await Promise.resolve(tv?.close?.()).catch(() => {});

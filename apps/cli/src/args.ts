@@ -82,6 +82,13 @@ export interface CliOptions {
   /** The input television comes from in this household (`hdmi1`): where "I want to watch TV" puts the set back. */
   watchSource?: string;
   /**
+   * `--family-page`: serve the family page on the home network while the box is running (family.ts) — a paired
+   * phone sees how the television is and can put it back. `--no-family-page` turns it off again.
+   */
+  familyPage?: boolean;
+  /** `--family-port N`. Default 8421. */
+  familyPort?: number;
+  /**
    * `hearth setup`: look at this box, write `~/.config/hearth/config.json` so
    * the next `hearth` needs no flags, and say what the box can do.
    */
@@ -233,6 +240,12 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
   // flags (see config.ts); they are read from the environment the same way.
   if (env.HEARTH_TV_MODULE) opts.tvModule = env.HEARTH_TV_MODULE;
   if (env.HEARTH_WATCH_SOURCE) setWatchSource(opts, env.HEARTH_WATCH_SOURCE, "HEARTH_WATCH_SOURCE");
+  if (env.HEARTH_FAMILY_PAGE === "1") opts.familyPage = true;
+  if (env.HEARTH_FAMILY_PORT) {
+    const n = Number(env.HEARTH_FAMILY_PORT);
+    if (Number.isInteger(n) && n >= 1 && n <= 65535) opts.familyPort = n;
+    else opts.warnings.push(`HEARTH_FAMILY_PORT must be 1–65535 (got "${env.HEARTH_FAMILY_PORT}") — ignored`);
+  }
   if (env.HEARTH_CEC) opts.cec = env.HEARTH_CEC === "off" ? false : env.HEARTH_CEC;
   if (env.HEARTH_VOICE === "1") opts.voice = true;
   if (env.HEARTH_LEDS === "1") opts.leds = true;
@@ -420,6 +433,16 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
       case "--no-cec": opts.cec = false; break;
       case "--no-save": opts.save = false; break;
       case "--cec": { const v = takeValue("--cec"); if (v !== undefined) opts.cec = v; break; }
+      case "--family-page": opts.familyPage = true; break;
+      case "--no-family-page": opts.familyPage = false; break;
+      case "--family-port": {
+        const v = takeValue("--family-port");
+        if (v === undefined) break;
+        const n = Number(v);
+        if (!Number.isInteger(n) || n < 1 || n > 65535) opts.errors.push(`--family-port must be 1–65535 (got "${v}")`);
+        else opts.familyPort = n;
+        break;
+      }
       case "--watch-source": { const v = takeValue("--watch-source"); if (v !== undefined) setWatchSource(opts, v, "--watch-source"); break; }
       case "--tv-module": { const v = takeValue("--tv-module"); if (v !== undefined) opts.tvModule = v.trim() || undefined; break; }
       case "--intents": {
@@ -638,6 +661,9 @@ OPTIONS
       --no-cec            do not touch the CEC bus
       --watch-source <in> the input television comes from here, e.g. hdmi1 (or $HEARTH_WATCH_SOURCE):
                       "I want to watch TV" and "the TV isn't working" put the set back there
+      --family-page       serve the family page on the home network (or $HEARTH_FAMILY_PAGE=1): a phone paired in
+                          the room ("pair a phone") sees how the television is and can put it back; --no-family-page
+                          turns it off, --family-port N moves it (default 8421)
   --tv-module <path>  a module that drives the television from this box (or $HEARTH_TV_MODULE):
                           its volume, input, picture layout and keys replace this box's own
       --modelpilot <t>    official|local|off — which named ModelPilot to use (or $MODELPILOT_TARGET;

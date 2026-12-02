@@ -273,6 +273,39 @@ describe("where television comes from, in setup", () => {
     expect(opts.watchSource).toBeUndefined();
     expect(opts.warnings.join(" ")).toContain("not an input");
   });
+
+  it("the family page is off until someone asks for it, and setup says what turning it on would do", async () => {
+    const p = await paths(); const { out, sink } = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup"]), sink, deps(p));
+    expect(out.join("")).toMatch(/~ Family page\s+off — nobody outside the room can see how the television is/);
+    expect(out.join("")).toContain("--family-page");
+    expect((await loadConfig(p.configPath)).familyPage).toBe(false);
+    expect(configAsEnv(await loadConfig(p.configPath)).HEARTH_FAMILY_PAGE).toBeUndefined();
+    expect(parseArgs([]).familyPage).toBeUndefined();
+  });
+
+  it("--family-page is remembered with its port, reaches the next run, survives a re-run, and --no-family-page closes it", async () => {
+    const p = await paths(); const { out, sink } = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--family-page", "--family-port", "9000", "--watch-source", "hdmi1"]), sink, deps(p));
+    expect(out.join("")).toMatch(/✓ Family page\s+served on this home network, port 9000 — say "pair a phone"/);
+    const env = configAsEnv(await loadConfig(p.configPath));
+    expect(env).toMatchObject({ HEARTH_FAMILY_PAGE: "1", HEARTH_FAMILY_PORT: "9000" });
+    expect(parseArgs([], env)).toMatchObject({ familyPage: true, familyPort: 9000 });
+
+    await runSetup(parseArgs(["--platform", "linux", "setup"]), (await io()).sink, deps(p));
+    expect(await loadConfig(p.configPath)).toMatchObject({ familyPage: true, familyPort: 9000 });
+
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--no-family-page"]), (await io()).sink, deps(p));
+    expect((await loadConfig(p.configPath)).familyPage).toBe(false);
+  });
+
+  it("a family page with nowhere to put the set back to is said to be half of one; a port that is not one is refused", async () => {
+    const p = await paths(); const { out, sink } = await io();
+    await runSetup(parseArgs(["--platform", "linux", "setup", "--family-page"]), sink, deps(p));
+    expect(out.join("")).toMatch(/~ Family page\s+served on this home network, port 8421 .*its button has nothing to do until the box knows where television comes from/);
+    expect(parseArgs(["--family-port", "0"]).errors.join(" ")).toContain("--family-port must be 1–65535");
+    expect(parseArgs([], { HEARTH_FAMILY_PORT: "phone" }).warnings.join(" ")).toContain("HEARTH_FAMILY_PORT must be 1–65535");
+  });
 });
 
 describe("the systemd unit", () => {

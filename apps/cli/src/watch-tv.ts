@@ -47,7 +47,7 @@ const BROKEN: RegExp[] = [
 ];
 
 /** `watch`: asked to watch; `broken`: said it is not working. Either way the whole utterance, and nothing longer. */
-const normal = (text: string): string =>
+export const normal = (text: string): string =>
   withoutWakeResidue(text.toLowerCase().replace(/[’`]/g, "'").replace(/[?？!！。.,，、「」"]/g, " ").replace(/\s+/g, " ").trim()).replace(/ (?=[一-鿿])|(?<=[一-鿿]) /g, "");
 
 export function watchAsked(text: string): "watch" | "broken" | undefined {

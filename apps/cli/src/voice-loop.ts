@@ -16,6 +16,7 @@ import { appAsked, launchFound, lookUpApp, sayNoSuchApp, televisionItself } from
 import { NO_SIGNAL_RECORD, pictureArrived, sayNoSignal, switchedTo, type PictureRead } from "./input-signal.js";
 import { rememberAsked, rememberTelevision, restoreTelevision, sayNotSetUp, watchAsked } from "./watch-tv.js";
 import type { AppControl } from "@hearthkit/platform-api";
+import { answerPhones, type Phones } from "./family.js";
 
 export interface ListenOptions {
   ring?: StatusRing | undefined;
@@ -110,6 +111,8 @@ export async function answerTurn(
     watchConfirmMs?: number;
     /** Save where television comes from. Given, "remember this is where we watch TV" reads the set and saves it, and asking to watch before that says how. */
     rememberWatchSource?: (source: string) => Promise<void>;
+    /** The family page's door. Given, "pair a phone" and "forget all phones" are answered here, by the box (family.ts). */
+    phones?: Phones;
   } = {},
 ): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
   const run = opts.signal ? { signal: opts.signal } : {};
@@ -121,6 +124,11 @@ export async function answerTurn(
   }
   // 「電視不能看了」: not a command and not a question — the set is put back where television comes from, and what
   // was wrong is said. Only where the household has said where that is.
+  // "Pair a phone": who may look at this television from a phone is decided in front of it, and never by a model.
+  if (opts.phones && !opts.signal?.aborted) {
+    const phones = await answerPhones(text, opts.phones, opts.language ?? replyLanguage(text));
+    if (phones) return phones;
+  }
   if (opts.rememberWatchSource && rememberAsked(text) && !opts.signal?.aborted) {
     return rememberTelevision(agent, opts.rememberWatchSource, opts.language ?? replyLanguage(text));
   }

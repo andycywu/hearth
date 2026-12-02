@@ -12,6 +12,7 @@
  * machine has to be trusted more than a tool that reports — and the report is
  * the thing people can check.
  */
+import { FAMILY_PORT } from "./family.js";
 import { access, readFile, stat, writeFile } from "node:fs/promises";
 import { execPath, version as nodeVersion } from "node:process";
 import { dirname, join } from "node:path";
@@ -201,6 +202,16 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     : { what: "Television", ok: "partial", detail: "nobody has said which input television comes in on",
         fix: "Put the set on the picture you normally watch and tell Hearth \"remember this is where we watch TV\" (「記住這是看電視的地方」) — or re-run setup with `--watch-source hdmi1`, the port the set-top box is plugged into." });
 
+  // --- the family page ----------------------------------------------------------
+  // Off unless someone asked: a port open on the home network is a thing to choose, not to find out about.
+  const familyPage = opts.familyPage ?? previous.familyPage ?? false;
+  const familyPort = opts.familyPort ?? previous.familyPort;
+  findings.push(familyPage
+    ? { what: "Family page", ok: watchSource ? true : "partial",
+        detail: `served on this home network, port ${familyPort ?? FAMILY_PORT} — say "pair a phone" (「配對手機」) to let one in${watchSource ? "" : "; its button has nothing to do until the box knows where television comes from"}` }
+    : { what: "Family page", ok: "partial", detail: "off — nobody outside the room can see how the television is",
+        fix: "Re-run setup with `--family-page` to serve it on the home network. A phone is let in by a number the box says aloud; it can see whether television is on and audible, and put it back — nothing else." });
+
   // --- what the next `hearth` will do -----------------------------------------
 
   // The wake-word detector. Remembered with its model path in config.json — like the voice, and for the same reason: a re-run
@@ -241,6 +252,8 @@ export async function runSetup(opts: CliOptions, io: SetupIo, deps: SetupDeps = 
     ...(heard.capture && asr && !keyMissing && (!local || localReady) ? { wakeWord: opts.wakeWord ?? previous.wakeWord ?? "hearth" } : {}),
     ...(opts.modelpilot ? { modelpilot: opts.modelpilot } : {}),
     ...(watchSource ? { watchSource } : {}),
+    familyPage,
+    ...(familyPort !== undefined ? { familyPort } : {}),
     ...(opts.ttsService ? { tts: opts.ttsService } : {}),
     // Measured numbers for this room and this HAT: set once from a session like 2026-11-10's, applied at every start.
     ...(opts.micGain !== undefined ? { micGain: opts.micGain } : {}),

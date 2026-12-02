@@ -90,6 +90,32 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The family page: a phone on the home network sees how the television is and can put it back (2026-12-02).**
+  The person who buys this box for a parent is not in the parent's living room, and when the call comes they have
+  been guessing at keys down a telephone. `--family-page` (kept by `hearth setup`; off unless asked) serves one page
+  from the box: a sentence about the set, one button, and what happened lately. The button does what 「電視不能看了」
+  does and nothing else — there is no route by which a paired phone sends a sentence, an input or a volume, and a
+  test asks for each. A phone is let in from the room: "pair a phone" / 「配對手機」 makes the box say a six-digit
+  number (shown on the set with the address), good once, for ten minutes, void after five wrong tries; the box
+  keeps a hash of the phone's token in `family.json` (0600) beside the config and never the token. "Forget all
+  phones" lets everyone go, and a phone can unpair itself. When the button is pressed the box says so aloud, with
+  the name the phone gave — nobody's television is moved in silence — and the name is cut down to letters and
+  digits first, because it is spoken in someone's living room. The page says "an app" and never which; the state
+  it is sent has no field a name could go in. A set that did not answer is not described from memory, and "looks
+  right" is said only when input, mute and volume were all read this time.
+  What trying it taught: a box not started with `--yes` declined every press — the switch asked for consent and
+  there was nobody at the terminal to ask. The press is now its own consent, for the one plan it starts and only
+  while that plan runs. And a turn in the room and a press on a phone are now taken one at a time; before this a
+  typed line could already start while a spoken turn was in flight, each reading the other's half-made state.
+  On the Pi against the real set, with the set already on its television input and the Pi's speaker muted: paired
+  with the number, state read (power over CEC, HDMI 4, not muted, a picture coming in), button pressed → nothing
+  sent, the answer listed what was read, the sentence for the room was composed; unpaired → 401.
+  What this is not: it does not leave the house. Outside the home network — which is where the person it is for
+  usually is — nothing reaches the box, and that needs a relay somebody runs and a credential the box does not
+  hold today; both are the owner's to decide. There is no TLS on the home network. Not yet done on the real set:
+  a press that had something to put right, a real phone's browser, the number heard rather than read, and the
+  sentence actually spoken in the room. 1657 tests.
+
 - **Where television comes from is learned by showing the set, not by naming a port (2026-12-02).** The watch
   feature needed one fact about the household and took it as a flag, which is a thing the person setting up a
   parent's box should never have to find: they know which picture is "television" and may not know it is HDMI 2.

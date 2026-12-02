@@ -87,8 +87,10 @@ What that household needs, and where each stands:
 - The set-top box itself: on a production television the only roads are HDMI-CEC and infrared, and the box that
   carries television in most of these homes takes infrared only. There is no infrared here yet, and an infrared
   command cannot be read back — how that is said honestly is not settled.
-- The child sees the set's state from a telephone and can put it right from there. Not built; nothing here leaves
-  the house today.
+- The child sees the set's state from a telephone and can put it right from there. The page, the pairing, the one
+  button and the record are built (2026-12-02, `family.ts`) and work on the home network only — which is not where
+  the child is. Leaving the house needs a relay: who runs it, and what credential the box holds for it, is open.
+  The page never says which application is on, and a press is said aloud in the room.
 - A button to hold while speaking. A parent will not keep a wake word, and no wake word here has been measured on
   a person.
 - A voice in Chinese worth listening to. ModelPilot's is still refused.

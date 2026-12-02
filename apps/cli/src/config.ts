@@ -24,6 +24,9 @@ export interface HearthConfig {
   tvModule?: string;
   /** The input television comes from in this household, e.g. `hdmi1`; see `CliOptions.watchSource`. */
   watchSource?: string;
+  /** Serve the family page on the home network (family.ts), and on which port. */
+  familyPage?: boolean;
+  familyPort?: number;
   /** Listen on the microphone by default. */
   voice?: boolean;
   /** `modelpilot` or `local`; see `CliOptions.asrBaseUrl`. Any other value is ignored with a warning. */
@@ -97,6 +100,8 @@ export function configAsEnv(config: HearthConfig): Record<string, string> {
   if (config.asrModel) env.TV_AGENT_ASR_MODEL = config.asrModel;
   if (config.tvModule) env.HEARTH_TV_MODULE = config.tvModule;
   if (config.watchSource) env.HEARTH_WATCH_SOURCE = config.watchSource;
+  if (config.familyPage) env.HEARTH_FAMILY_PAGE = "1";
+  if (config.familyPort !== undefined) env.HEARTH_FAMILY_PORT = String(config.familyPort);
   if (config.cec !== undefined) env.HEARTH_CEC = config.cec === false ? "off" : config.cec;
   if (config.voice) env.HEARTH_VOICE = "1";
   if (config.leds) env.HEARTH_LEDS = "1";
