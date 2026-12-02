@@ -19,7 +19,7 @@ import {
   createEnergyVad, createPipeline, resolveEdgeVoiceConfig, type LogEvent, type SpeechToTextEngine, type WakeWordDetector,
 } from "@hearthkit/edge-voice";
 import {
-  createArecordInput, createEdgeListener, createKwsDetector, createOpenAiTranscriber, createTranscriberEngine, createWavFileInput,
+  createArecordInput, SETTLE_LIMIT, createEdgeListener, createKwsDetector, createOpenAiTranscriber, createTranscriberEngine, createWavFileInput,
   gateInput, type OpenAiTranscriberOptions, type SpeechListener, type StatusRing,
 } from "@hearthkit/adapter-linux";
 import { defaultEngine } from "./stt.js";
@@ -94,7 +94,22 @@ export async function createLocalListener(
   const fromFile = config.audioDevice.startsWith("file:");
   const gated = gateInput(fromFile
     ? createWavFileInput({ path: config.audioDevice.slice("file:".length), format })
-    : createArecordInput({ device: config.audioDevice, format }));
+    : createArecordInput({
+        device: config.audioDevice, format,
+        // A capture that came up as noise is opened again, and said: a box that drew a bad open used to listen for
+        // its whole run and hear nobody, in silence (arecord-input.ts).
+        // On the Pi's ReSpeaker HAT about one open in seven comes up quiet (5 of 32, 2026-12-02), so it is given
+        // many short tries: twenty-four opens find a quiet one 97 times in 100, in about half a minute at the worst.
+        settle: {
+          opens: 24, windowMs: 800,
+          onReport: (r) => {
+            const floor = r.floor.toFixed(3);
+            if (r.verdict === "reopening") { if (r.open === 1) io.err(`hearth: the microphone came up as noise (its quietest moment read ${floor}; a room is under ${SETTLE_LIMIT}) — opening it again until it does not\n`); }
+            else if (r.verdict === "gave-up") io.err(`hearth: the microphone still reads as noise after ${r.open} opens (${floor}) — listening anyway, and a voice may not be heard over it\n`);
+            else io.err(r.open > 1 ? `hearth: the microphone settled on open ${r.open} (quietest moment ${floor})\n` : `hearth: the microphone opened quiet (quietest moment ${floor})\n`);
+          },
+        },
+      }));
   if (fromFile) io.err(`hearth: listening to ${config.audioDevice.slice("file:".length)}, not a microphone\n`);
   const listened = createListenClock();
   const pipeline = createPipeline({

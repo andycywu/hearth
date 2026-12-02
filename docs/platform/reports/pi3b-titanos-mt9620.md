@@ -330,3 +330,10 @@ sound goes out over HDMI, so Hearth speaks through the set's speakers and is sil
 played test words in the last runs were not audible, and those runs say nothing about pickup, only about the floor.
 A Piper voice (zh_CN, medium) run through the sherpa-onnx already on the box took 1.75–2.1 s per second of speech
 with the model loaded and Hearth listening beside it; not a number to quote, and too slow here to be a fallback.
+
+**2026-12-02, late afternoon — the capture is opened until it is quiet.** Twenty and then twelve more opens in a
+row, 1.7 s each, read floors of 0.004–0.55; five of the 32 were under 0.04, and a 3 s pause between opens did no
+better than 0.3 s. With the listener closing and reopening a capture whose quietest 100 ms is over 0.04 (24 tries
+of 0.8 s): six starts settled on open 3, 4, 4, 5, 7 and 7 at floors of 0.005–0.038, four to nine seconds after
+"listening". With five tries, before that, two starts of four gave up. Whether a spoken wake word is now heard
+has not been tried by a person.

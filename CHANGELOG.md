@@ -90,6 +90,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A microphone that comes up as noise is opened again, and the box says so (2026-12-02) — a stopgap.** Forty
+  minutes of listening on the Pi and nothing spoken woke it. The keyword spotter was not the reason: fed a
+  synthesized wake word directly it fires. The ReSpeaker HAT's capture was: at one setting, in a silent room, 32
+  opens in a row read a floor anywhere from rms 0.004 to 0.56, and five of them were quiet. The rest were white
+  noise or a steady rumble on all four channels, held for as long as the capture was, with a kernel trace in the
+  voice-card driver at every start. A voice at a metre is 0.02–0.04 at that gain. So a box that drew a bad open
+  heard nobody for its whole run and looked like a quiet room — and `hat-check` passed, because it asks that no
+  channel be flat and noise is not flat. `createArecordInput` now takes `settle`: the quietest 100 ms of a
+  capture's first moments must be under 0.04 or the capture is closed and opened again. The quietest, not the
+  average — a room with a television on has gaps and a capture that came up as noise has none. Audio is passed on
+  while it is watched, so a good open costs nothing. The listener gives it 24 opens of 0.8 s and says what
+  happened: opened quiet, settled on open N, or still noise and listening anyway. On the Pi, six starts in a row
+  settled on open 3 to 7, four to nine seconds after "listening"; before the tries were raised from 5, two starts
+  of four gave up. Not shown: that a person's wake word is now heard — nobody has spoken to it since. And not
+  solved: why the board does this (driver on kernel 6.18, the HAT, or a supply that has read under-voltage all
+  day); a room loud without a pause is taken for noise and costs the tries; `hat-check` still passes a noisy
+  board. 1669 tests.
+
 - **A pairing number is a thing somebody copies by hand, and the first person to try could not (2026-12-02).**
   The owner paired a real phone with the family page the afternoon it was built, and the step that lets a phone in
   did not work for a person. The number was shown on the set as a reply — a strip that is there for some seconds —

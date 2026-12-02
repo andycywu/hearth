@@ -90,6 +90,101 @@ describe("arecord microphone input", () => {
     expect((await it.next()).done).toBe(true);
   });
 
+  // 2026-12-02, live: the same microphone at the same settings in a silent room read 0.005 on one open and 0.29 on the next.
+  describe("a capture that comes up as noise", () => {
+    /** 100 ms of 16 kHz mono at a steady level (a square wave: its rms is its amplitude). */
+    const tenth = (level: number): Uint8Array => {
+      const out = new Uint8Array(1600 * 2); const view = new DataView(out.buffer);
+      for (let i = 0; i < 1600; i++) view.setInt16(i * 2, Math.round((i % 2 ? -1 : 1) * level * 32767), true);
+      return out;
+    };
+    /** One scripted capture per open; each runs through its levels, then stays open until killed. */
+    const microphone = (opensLevels: number[][]) => {
+      let opened = 0; const killed: number[] = [];
+      const spawn: Spawner = () => {
+        const mine = opened++;
+        const levels = opensLevels[Math.min(mine, opensLevels.length - 1)]!;
+        let die: () => void = () => {};
+        const dead = new Promise<void>((r) => { die = r; });
+        return {
+          stdout: (async function* () { for (const l of levels) yield tenth(l); await dead; })(),
+          stderr: () => "", kill: () => { killed.push(mine); die(); }, exit: dead.then(() => null),
+        };
+      };
+      return { spawn, opened: () => opened, killed };
+    };
+    const quiet = Array<number>(20).fill(0.008);
+    const white = Array<number>(20).fill(0.29);
+    const take = async (it: AsyncIterator<Uint8Array>, n: number): Promise<number> => { let got = 0; for (let i = 0; i < n; i++) { const r = await it.next(); if (r.done) break; got++; } return got; };
+
+    it("is opened again until one comes up quiet, and each open is reported", async () => {
+      const mic = microphone([white, white, quiet]);
+      const reports: string[] = [];
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn, settle: { pauseMs: 0, sleep: async () => {}, onReport: (r) => reports.push(`${r.open} ${r.floor.toFixed(2)} ${r.verdict}`) } });
+      const it = input.open()[Symbol.asyncIterator]();
+      await take(it, 15 + 15 + 18);
+      expect(reports).toEqual(["1 0.29 reopening", "2 0.29 reopening", "3 0.01 settled"]);
+      expect(mic.opened()).toBe(3);
+      expect(mic.killed).toEqual([0, 1]);                 // the noisy ones were closed; the quiet one is the capture
+      await input.close();
+    });
+
+    it("a quiet first open is the capture: nothing is reopened and no audio is held back while it is watched", async () => {
+      const mic = microphone([quiet]);
+      const reports: string[] = [];
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn, settle: { onReport: (r) => reports.push(r.verdict) } });
+      const it = input.open()[Symbol.asyncIterator]();
+      expect(Array.from((await it.next()).value as Uint8Array)).toEqual(Array.from(tenth(0.008)));   // the first 100 ms arrives before any verdict
+      expect(reports).toEqual([]);
+      await take(it, 16);
+      expect(reports).toEqual(["settled"]);
+      expect(mic.opened()).toBe(1);
+      await input.close();
+    });
+
+    it("a loud room is not noise: one quiet tenth of a second in the window and the capture is kept", async () => {
+      const television = [0.2, 0.3, 0.25, 0.3, 0.2, 0.02, 0.3, 0.28, 0.3, 0.2, 0.3, 0.3, 0.25, 0.3, 0.2, 0.3, 0.3, 0.3];
+      const mic = microphone([television]);
+      const reports: string[] = [];
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn, settle: { onReport: (r) => reports.push(`${r.floor.toFixed(2)} ${r.verdict}`) } });
+      await take(input.open()[Symbol.asyncIterator](), 16);
+      expect(reports).toEqual(["0.02 settled"]);
+      expect(mic.opened()).toBe(1);
+      await input.close();
+    });
+
+    it("gives up after the opens it was allowed, keeps the last one, and says that it is still noise", async () => {
+      const mic = microphone([white]);
+      const reports: string[] = [];
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn, settle: { opens: 3, pauseMs: 0, sleep: async () => {}, onReport: (r) => reports.push(`${r.open} ${r.verdict}`) } });
+      const it = input.open()[Symbol.asyncIterator]();
+      expect(await take(it, 15 + 15 + 20)).toBe(50);       // and the last open goes on being heard
+      expect(reports).toEqual(["1 reopening", "2 reopening", "3 gave-up"]);
+      expect(mic.opened()).toBe(3);
+      expect(mic.killed).toEqual([0, 1]);
+      await input.close();
+    });
+
+    it("closed while waiting to open again, it does not open again", async () => {
+      const mic = microphone([white]);
+      let closeNow: () => Promise<void> = async () => {};
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn, settle: { sleep: async () => { await closeNow(); } } });
+      closeNow = () => input.close();
+      const it = input.open()[Symbol.asyncIterator]();
+      await take(it, 15);
+      expect((await it.next()).done).toBe(true);
+      expect(mic.opened()).toBe(1);
+    });
+
+    it("without the option the first open is the capture, whatever it sounds like", async () => {
+      const mic = microphone([white]);
+      const input = createArecordInput({ device: "default", format: FORMAT, spawn: mic.spawn });
+      await take(input.open()[Symbol.asyncIterator](), 20);
+      expect(mic.opened()).toBe(1);
+      await input.close();
+    });
+  });
+
   it("kills the process on close", async () => {
     const s = scripted([]);
     const input = createArecordInput({ device: "default", format: FORMAT, spawn: s.spawn });

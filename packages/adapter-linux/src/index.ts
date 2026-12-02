@@ -176,7 +176,7 @@ export {
   createLinuxCecTransport, parseTopology, parsePowerStatus, type LinuxCecOptions,
 } from "./cec.js";
 export {
-  createSherpaStt, sherpaServerCommand, createArecordInput, createWavFileInput, createEdgeListener, gateInput, systemSpawner,
+  createSherpaStt, sherpaServerCommand, createArecordInput, SETTLE_LIMIT, createWavFileInput, createEdgeListener, gateInput, systemSpawner,
   createKwsDetector, createTranscriberEngine,
   type SherpaSttOptions, type SherpaServerCommand, type Spawner, type SpawnedProcess, type KwsDetector, type KwsDetectorOptions,
   type TranscriberEngineOptions,
