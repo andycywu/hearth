@@ -35,6 +35,11 @@ export interface SystemControl {
   getInputSource(): Promise<InputSource>;
   setInputSource(source: InputSource): Promise<void>;
   powerStandby(): Promise<void>;
+  /**
+   * Whether the input on screen is carrying a picture: `false` is a port with nothing sending, `undefined` is a set
+   * that cannot say. Optional — most adapters cannot read it, and then nothing is claimed either way.
+   */
+  hasSignal?(): Promise<boolean | undefined>;
 }
 
 /**

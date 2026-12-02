@@ -282,3 +282,16 @@ saw YouTube on the screen — the read-back came before the set named it as in f
 tv.foregroundApp = YouTube · read YouTube`, in English and in Chinese, each time starting from HDMI 4 (itself
 `verified`). YouTube only; typed, not spoken; the Pi reported past under-voltage (`0x50000`), so no timing from
 the Pi is quoted. How the set is asked is withheld.
+
+**2026-12-02 — four applications opened and read back; sentences that must do nothing did nothing.** Typed on the
+Pi, with the set's own module: YouTube, Prime Video, Netflix and Disney+ each `verified` against the application
+the set reports in front (YouTube and Prime Video also seen on the screen by the owner; Netflix and Disney+ rest on
+the set's own answer alone), in English and in Chinese (「打開迪士尼」, 「打開網飛」). Two applications the set's keys
+know were launched once and are not offered here: one brought up an offline page nobody saw, the other a "not
+available in this market" page. Seven sentences naming something the set does not have ("open video", 「打開影片」,
+"open flix" …) were each answered "I couldn't find an app called …" and the set's state read the same before and
+after; "open tv" and 「打開 TV」 read the set's power over CEC and answered that it was already on. Twice during
+this work a test sentence of ours opened an application nobody had asked for — once through a model picking the
+nearest name, once through a table that matched part of a name; both routes are closed (CHANGELOG, 2026-12-02).
+Typed, not spoken; past under-voltage on the Pi (`0x50000`), so no timing is quoted. How the set is asked is
+withheld.

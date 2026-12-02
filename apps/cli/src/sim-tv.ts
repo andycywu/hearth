@@ -15,8 +15,8 @@
  *  - `fail`      — a call that throws.
  *  - `offline`   — after so many calls the set stops answering for so many more, then is back.
  *  - `volumeMax` / `volumeStep` — a set whose volume stops short of 100, or moves in steps.
- *  - `noSignal`  — ports with nothing plugged in. The input still switches; nothing in the HAL can read a signal, so
- *                  the simulator records it and the runtime cannot see it. That gap is a scenario of its own.
+ *  - `noSignal`  — ports with nothing plugged in. The input still switches, and the set says there is no signal.
+ *  - `blindToSignal` — a set that cannot say whether a port has a signal, which is most of them.
  *  - `launchFails` — applications that are listed and do not start.
  *  - `blindToApps` — a set that cannot say which application is in front.
  *
@@ -33,7 +33,7 @@ import { withTv, type TvModule } from "./tv-module.js";
 
 export type SimOp =
   | "getVolume" | "setVolume" | "getMute" | "setMute" | "getInputSource" | "setInputSource" | "powerStandby"
-  | "getLayout" | "setLayout" | "launchApp" | "getForegroundApp";
+  | "getLayout" | "setLayout" | "launchApp" | "getForegroundApp" | "hasSignal";
 
 export interface SimState {
   power: "on" | "standby";
@@ -57,6 +57,7 @@ export interface SimFaults {
   volumeMax?: number;
   volumeStep?: number;
   noSignal?: string[];
+  blindToSignal?: boolean;
   launchFails?: string[];
   /** The set cannot say which application is in front (its adapter answers `null`). */
   blindToApps?: boolean;
@@ -142,6 +143,7 @@ export function createSimTv(o: { state?: Partial<SimState>; faults?: SimFaults; 
         save();
       },
       powerStandby: async () => { if (await arrive("powerStandby")) { state.power = "standby"; save(); } },
+      hasSignal: () => read("hasSignal", () => (faults.blindToSignal ? undefined : state.signal)),
     },
     display: {
       getLayout: () => read("getLayout", () => state.layout),

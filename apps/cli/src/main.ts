@@ -428,7 +428,7 @@ async function main(): Promise<number> {
       try {
         const result = fixed !== undefined
           ? { text: fixed, retry: false, record: [] }
-          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps });
+          : await answerTurn(agent, command, { ...(spokenIn ? { language: spokenIn } : {}), signal, apps: platform.apps, ...(platform.system.hasSignal ? { picture: { hasSignal: () => platform.system.hasSignal!() } } : {}) });
         // The record, exact and with the four words on it, for whoever reads the terminal; the reply below is the sentence.
         if (!opts.quiet && !opts.json) for (const line of result.record) stderr.write(`  = ${line}
 `);

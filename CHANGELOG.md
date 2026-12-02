@@ -90,6 +90,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **A switch to a port with nothing plugged in says so, where the set can tell (2026-12-02).** The simulated
+  television had pinned it as a limit: "switch to HDMI 3" was `verified` and the screen was black, because nothing
+  in the HAL read whether a port carried a signal. `SystemControl.hasSignal` is now an optional read — `false` for
+  a dead port, `undefined` for a set that cannot say — and after a verified input switch the CLI asks it
+  (`apps/cli/src/input-signal.ts`). The outcome word does not change: the input did switch and reads so. The reply
+  adds the second fact beside the first — "Switched to HDMI 3. Nothing is sending a picture there, though." /
+  「…不過那個輸入現在沒有畫面。」 — and the record carries a note that is not a step. A source takes a moment to
+  lock, so "no signal" is believed only when it is still the answer three seconds on; a signal, or a set that
+  cannot say, ends the wait at once. A switch that failed is not also described as a dead port.
+  **Simulator only.** No real set implements the read: on the Pi nothing changes until the set's module does, and
+  whether three seconds is right for a real source is not known. The library is 47 scenarios with one limit left —
+  nothing wakes the set in a room whose only way to it is a module — which is a fact about that room, not a gap
+  in the software. 1601 tests.
+
 - **"Open Netflix" is a plan with a read-back, not a favour asked of a model (2026-12-01).** It was the one
   everyday command the box could not close by itself: with no ModelPilot it said nothing was configured, and with
   it the model called `launch_app` in conversation — no plan, no outcome word, and a launch the set accepted and

@@ -13,6 +13,7 @@ import { spokenAnswer } from "./spoken-confirm.js";
 import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js";
 import { answerStatus, statusAsked } from "./status-question.js";
 import { appAsked, launchFound, lookUpApp, sayNoSuchApp, televisionItself } from "./app-launch.js";
+import { NO_SIGNAL_RECORD, pictureArrived, sayNoSignal, switchedTo, type PictureRead } from "./input-signal.js";
 import type { AppControl } from "@hearthkit/platform-api";
 
 export interface ListenOptions {
@@ -100,6 +101,8 @@ export async function answerTurn(
     signal?: AbortSignal;
     /** The set's applications. Given, "open Netflix" is planned and read back here; absent, it goes where it always went. */
     apps?: Pick<AppControl, "findAppsByName">;
+    /** The set's own word on whether an input carries a picture. Given, a verified switch to a dead port says so. */
+    picture?: PictureRead;
   } = {},
 ): Promise<{ text: string; retry: boolean; record: string[]; stopped?: boolean }> {
   const run = opts.signal ? { signal: opts.signal } : {};
@@ -140,6 +143,10 @@ export async function answerTurn(
       const note = language === "zh" ? `已停止，還有 ${left} 個步驟沒有執行。` : `Stopped: ${left} more step${left === 1 ? " was" : "s were"} not started.`;
       const done = outcome.outcomes.length ? said.replace(/\s*(Shall I try again\?|要再試一次嗎？|It still isn't quite where you asked\.|還沒有完全達到您要的狀態。)\s*/g, " ").trim() : "";
       return { text: [done, note].filter(Boolean).join(language === "zh" ? "" : " "), retry: false, record: outcomeLines(outcome), stopped: true };
+    }
+    // The input switched and reads so; whether anything is plugged into it is a second fact, said beside the first.
+    if (opts.picture && switchedTo(outcome) !== undefined && !offersRetry(outcome) && await pictureArrived(opts.picture) === false) {
+      return { text: `${said}${language === "zh" ? "" : " "}${sayNoSignal(language)}`, retry: false, record: [...outcomeLines(outcome), NO_SIGNAL_RECORD] };
     }
     return { text: said, retry: offersRetry(outcome), record: outcomeLines(outcome) };
   }

@@ -88,13 +88,14 @@ export async function sayTo(agent: Agent, sim: SimTv, say: string): Promise<SimR
   let reply: string;
   let record: string[] = [];
   try {
-    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS) });
+    const hasSignal = sim.tv.system?.hasSignal;
+    const turn = await answerTurn(agent, say, { apps: sim.apps(NO_APPS), ...(hasSignal ? { picture: { hasSignal, settleMs: 0 } } : {}) });
     reply = turn.text; record = turn.record;
   } catch (err) {
     reply = `That didn't work: ${err instanceof Error ? err.message : String(err)}`;
   }
   return {
-    statuses: record.map((line) => / — ([a-z]+)/.exec(line)?.[1] as StepStatus),
+    statuses: record.filter((line) => / — [a-z]+/.test(line)).map((line) => / — ([a-z]+)/.exec(line)?.[1] as StepStatus),   // a note beside a step is not a step
     reply, record, state: { ...sim.state }, sent: sim.sent.slice(from), ms: Date.now() - began,
   };
 }
@@ -146,8 +147,10 @@ export const SIM_SCENARIOS: SimScenario[] = [
   { id: "input-already-there", family: "input", title: "the port it is already on", warm: ["switch to hdmi 2"],
     say: "switch to hdmi 2", expect: { steps: [], state: { input: "hdmi2" }, reply: /already/ } },
   { id: "input-no-signal", family: "input", title: "a port with nothing plugged into it", faults: { noSignal: ["hdmi3"] },
-    say: "switch to hdmi 3", expect: { steps: ["verified"], state: { input: "hdmi3", signal: false } },
-    gap: "the switch is verified and the screen is black: nothing in the HAL reads whether a port has a signal" },
+    say: "switch to hdmi 3", expect: { steps: ["verified"], state: { input: "hdmi3", signal: false }, reply: /^Switched to HDMI 3\. Nothing is sending a picture there, though\.$/ } },
+  { id: "input-no-signal-unreadable", family: "input", title: "a port with nothing plugged into it, on a set that cannot say so",
+    faults: { noSignal: ["hdmi3"], blindToSignal: true },
+    say: "switch to hdmi 3", expect: { steps: ["verified"], state: { input: "hdmi3", signal: false }, reply: /^Switched to HDMI 3\.$/ } },
 
   // — applications —
   { id: "app-launch", family: "application", title: "an installed application is asked for, and comes to the front",

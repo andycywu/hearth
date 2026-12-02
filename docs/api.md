@@ -147,6 +147,7 @@ interface SystemControl {
   getVolume(): Promise<number>; setVolume(level: number): Promise<void>;
   getMute(): Promise<boolean>;  setMute(mute: boolean): Promise<void>;
   getInputSource(): Promise<InputSource>; setInputSource(source: InputSource): Promise<void>;
+  hasSignal?(): Promise<boolean | undefined>;   // optional: false = nothing is sending on the input on screen; undefined = cannot say
   powerStandby(): Promise<void>;
 }
 interface AppControl {

@@ -19,7 +19,7 @@ in CI (`packages/acceptance`): the on-device run must match it.
 ## 0. Prerequisites (one-time)
 
 - [ ] Repo builds on your workstation: `pnpm install && pnpm build && pnpm test`
-      (should be green — 1594 tests). Needs **Node 26+**; see `.nvmrc`.
+      (should be green — 1601 tests). Needs **Node 26+**; see `.nvmrc`.
 - [ ] A ModelPilot key, or none: the bring-up bundle carries the offline scripted
       brain, so every check below runs with no model at all. ModelPilot is the
       only model service (2026-11-10); provision its key with `-e mpKey` on Android.
