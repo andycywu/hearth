@@ -38,13 +38,43 @@ export function appAsked(text: string): string | undefined {
   return undefined;
 }
 
+/** What the set answered for a name: the one application it means, none, several with none exactly it, or no answer. */
+export type AppLookup = { app: AppEntry } | { none: true } | { several: AppEntry[] } | { unasked: true };
+
+export async function lookUpApp(apps: Pick<AppControl, "findAppsByName">, name: string): Promise<AppLookup> {
+  let found: AppEntry[];
+  try { found = await apps.findAppsByName(name); } catch { return { unasked: true }; }
+  const exact = found.filter((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (exact.length === 1) return { app: exact[0]! };
+  if (found.length === 1) return { app: found[0]! };
+  return found.length ? { several: found } : { none: true };
+}
+
 /** The one installed application that name means, or undefined: not found, or more than one and none exactly it. */
 export async function findApp(apps: Pick<AppControl, "findAppsByName">, name: string): Promise<AppEntry | undefined> {
-  let found: AppEntry[];
-  try { found = await apps.findAppsByName(name); } catch { return undefined; }
-  const exact = found.filter((a) => a.name.trim().toLowerCase() === name.trim().toLowerCase());
-  if (exact.length === 1) return exact[0];
-  return found.length === 1 ? found[0] : undefined;
+  const found = await lookUpApp(apps, name);
+  return "app" in found ? found.app : undefined;
+}
+
+/**
+ * What to say when a name is not one application on the set. Said by the box, and nothing is sent.
+ *
+ * It used to go on to conversation, "where a model can ask which". On the first real set (2026-12-01) the model did
+ * not ask: given a name the set did not have, it searched for the nearest one and launched that — another
+ * application on the screen, nobody asked, and no outcome word. A name the set does not have is something the box
+ * knows by itself, so it says so.
+ */
+export function sayNoSuchApp(found: Exclude<AppLookup, { app: AppEntry }>, name: string, language: "en" | "zh"): string {
+  if ("several" in found) {
+    const listed = found.several.map((a) => a.name);
+    return language === "zh"
+      ? `符合「${name}」的應用程式不只一個：${listed.join("、")}。請說完整的名稱。`
+      : `More than one app matches "${name}": ${listed.join(", ")}. Say its full name.`;
+  }
+  if ("unasked" in found) {
+    return language === "zh" ? "現在問不到電視有哪些應用程式。" : "I couldn't ask the television which apps it has just now.";
+  }
+  return language === "zh" ? `電視上找不到叫「${name}」的應用程式。` : `I couldn't find an app called "${name}" on the television.`;
 }
 
 /** The names of applications this run has resolved, by id — so a reply can say "Opened Netflix." and not an id. */
@@ -60,7 +90,11 @@ export function appName(id: string): string {
 export async function openApp(
   agent: Agent, apps: Pick<AppControl, "findAppsByName">, name: string, run: { signal?: AbortSignal } = {},
 ): Promise<PlanOutcome | undefined> {
-  const app = await findApp(apps, name);
+  return launchFound(agent, await findApp(apps, name), run);
+}
+
+/** Pursue "that application is in front" for one already looked up. */
+export async function launchFound(agent: Agent, app: AppEntry | undefined, run: { signal?: AbortSignal } = {}): Promise<PlanOutcome | undefined> {
   if (!app) return undefined;
   names.set(app.id, app.name);
   return agent.pursue({ id: "app_open", params: { appId: app.id }, desiredState: [{ path: W.tvForegroundApp, equals: app.id }] }, run);

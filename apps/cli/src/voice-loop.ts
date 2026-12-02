@@ -5,14 +5,14 @@
  * a recording ring, which is how "hearth, turn it down" was proved to light the
  * ring green before anyone said it to a real one.
  */
-import { offersRetry, outcomeLines, type Agent } from "@hearthkit/core";
+import { isPlannable, matchSkill, offersRetry, outcomeLines, type Agent, type PlanOutcome } from "@hearthkit/core";
 import type { PlatformProvider } from "@hearthkit/platform-api";
 import type { RingState, StatusRing } from "@hearthkit/adapter-linux";
 import { addressedTo, matchWake } from "./wake.js";
 import { spokenAnswer } from "./spoken-confirm.js";
 import { replyLanguage, sayOutcome, type ReplyLanguage } from "./say-outcome.js";
 import { answerStatus, statusAsked } from "./status-question.js";
-import { appAsked, openApp } from "./app-launch.js";
+import { appAsked, launchFound, lookUpApp, sayNoSuchApp } from "./app-launch.js";
 import type { AppControl } from "@hearthkit/platform-api";
 
 export interface ListenOptions {
@@ -109,10 +109,19 @@ export async function answerTurn(
   if (asked && !opts.signal?.aborted) {
     return { text: await answerStatus(agent, asked, opts.language ?? replyLanguage(text)), retry: false, record: [] };
   }
-  // "Open Netflix": a plan when the set has exactly that application; otherwise the sentence goes on as before —
-  // 「打開電視」 names no application and is the power skill's.
+  // "Open Netflix": a plan when the set has exactly that application. 「打開電視」 names no application and is the
+  // power skill's, so a sentence a skill takes goes on as before. Anything else that asked to open a name the set
+  // does not have — or that could be two — is answered here, and is not handed to a model to pick the nearest one.
   const app = opts.apps ? appAsked(text) : undefined;
-  const opened = app && opts.apps && !opts.signal?.aborted ? await openApp(agent, opts.apps, app, run) : undefined;
+  let opened: PlanOutcome | undefined;
+  if (app && opts.apps && !opts.signal?.aborted) {
+    const found = await lookUpApp(opts.apps, app);
+    if ("app" in found) opened = await launchFound(agent, found.app, run);
+    else {
+      const skill = matchSkill(text);
+      if (!(skill && isPlannable(skill))) return { text: sayNoSuchApp(found, app, opts.language ?? replyLanguage(text)), retry: false, record: [] };
+    }
+  }
   const outcome = opened ?? await agent.pursueIntent(text, run);
   // A planner that sees every sentence — ModelPilot's does — answers a question with "nothing to do" (a plan of no
   // steps: it decided the sentence is not a device goal). That is not an answer to the question, so it goes to

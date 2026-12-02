@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWebAdapter } from "@hearthkit/adapter-web";
 import { appAsked, findApp, patientLaunches } from "./app-launch.js";
 import { sayTo, simRoom } from "./sim-scenarios.js";
+import { answerTurn } from "./voice-loop.js";
 import { createSimTv, SIM_APPS } from "./sim-tv.js";
 import { withTv } from "./tv-module.js";
 
@@ -70,13 +71,35 @@ describe("open an application, against the simulated set", () => {
     expect(other.reply).toMatch(/^I couldn't open Brokenflix: read back tv\.foregroundApp = com\.netflix\.ninja, wanted tv\.foregroundApp = tv\.broken\.app\. Shall I try again\?$/);
   });
 
-  it("sends nothing for a name the set does not have, or one that could be two applications", async () => {
+  it("sends nothing for a name the set does not have, or one that could be two applications — and says so itself", async () => {
     const { agent, sim } = await simRoom();
-    for (const said of ["open disney", "open flix"]) {
-      const run = await sayTo(agent, sim, said);
-      expect(run.sent.filter((c) => c.startsWith("launchApp")), said).toEqual([]);
-      expect(run.statuses, said).toEqual([]);
+    const said: Record<string, string> = {
+      "open disney": 'I couldn\'t find an app called "disney" on the television.',
+      "open flix": 'More than one app matches "flix": Netflix, Brokenflix. Say its full name.',
+      "打開 Disney": "電視上找不到叫「disney」的應用程式。",
+      "小爐打開 flix": "符合「flix」的應用程式不只一個：Netflix、Brokenflix。請說完整的名稱。",
+    };
+    for (const [sentence, reply] of Object.entries(said)) {
+      const run = await sayTo(agent, sim, sentence);
+      expect(run.sent.filter((c) => c.startsWith("launchApp")), sentence).toEqual([]);
+      expect(run.statuses, sentence).toEqual([]);
+      expect(run.reply, sentence).toBe(reply);
     }
+  });
+
+  it("does not hand the name to a model to pick the nearest one", async () => {
+    // The first real set, 2026-12-01: "open netflix-not-here" went to conversation, and the model searched for
+    // "Netflix" and launched it. The model here would do the same, and is never asked.
+    const asked: string[] = [];
+    const agent = { pursueIntent: async () => undefined, run: async (text: string) => { asked.push(text); return "launched something"; } };
+    const turn = await answerTurn(agent as never, "open netflix-not-here", { apps: apps() });
+    expect(turn.text).toBe('I couldn\'t find an app called "netflix-not-here" on the television.');
+    expect(asked).toEqual([]);
+    // A set that cannot be asked is said to be that, not "not found".
+    const dark = await answerTurn(agent as never, "open netflix", { apps: { findAppsByName: async () => { throw new Error("no route"); } } });
+    expect(dark.text).toBe("I couldn't ask the television which apps it has just now.");
+    // Without the set's applications nothing here applies: the sentence goes where it always went.
+    expect((await answerTurn(agent as never, "open netflix-not-here")).text).toBe("launched something");
   });
 
   it("leaves 「打開電視」 to the power skill: it names no application", async () => {

@@ -8,6 +8,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **A name the set does not have is answered by the box, not handed to a model (2026-12-02).** "Open <name>" with
+  no such application used to go on to conversation, "where a model can ask which". On the real set the model did
+  not ask: given `open netflix-not-here` it searched for the nearest name and called `launch_app` on Netflix — an
+  application nobody asked for, launched under `--yes`, with no outcome word. That was a test sentence of ours and
+  it launched something on the owner's television. What the set has is something the box learns by asking the set,
+  so it now answers from that: "I couldn't find an app called "disney" on the television." / 「電視上找不到叫
+  「disney」的應用程式。」; when several match and none exactly, it lists them and asks for the full name; when the
+  set cannot be asked, it says that and not "not found". Nothing is sent in any of the three. A sentence a skill
+  takes is untouched — 「打開電視」 is still the power skill's — and without a set's applications nothing here
+  applies. The cost, known: "open" and "start" are ordinary words, and a sentence like "start a timer" on a box
+  that has a set's applications is now told there is no such app instead of reaching a model. The simulator's
+  pinned limits are down to two (waking the set, a port with no signal). 1592 tests.
+
 - **A launch waits for the application to arrive before it is read back (2026-12-01).** The first time "open
   YouTube" ran against a real television, the set took the launch at once and the application was on the screen —
   seen by the owner — and the record said `unverified`: the read-back was made straight away and the set did not

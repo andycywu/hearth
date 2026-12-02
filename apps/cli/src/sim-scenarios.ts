@@ -163,8 +163,7 @@ export const SIM_SCENARIOS: SimScenario[] = [
   { id: "app-launch-already", family: "application", title: "the application that is already in front", warm: ["open netflix"],
     say: "open netflix", expect: { steps: [], state: { app: "com.netflix.ninja" }, reply: /already/ } },
   { id: "app-launch-unknown", family: "application", title: "an application the set does not have",
-    say: "open disney", expect: { steps: [], state: { app: undefined }, reply: /nothing is configured to answer that/ },
-    gap: "an application that is not installed is not something the box can say much about without a model: it falls through to conversation" },
+    say: "open disney", expect: { steps: [], state: { app: undefined }, reply: /^I couldn't find an app called "disney" on the television\.$/ } },
 
   // — volume —
   { id: "volume-up", family: "volume", title: "louder, from 30",
